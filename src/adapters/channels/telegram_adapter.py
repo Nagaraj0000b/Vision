@@ -1,7 +1,7 @@
 import logging
 
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.types import Message
+from aiogram.types import BotCommand, Message
 
 from src.domain.messages import IncomingMessage
 from src.interfaces.channel import MessageHandler
@@ -9,6 +9,14 @@ from src.interfaces.channel import MessageHandler
 logger = logging.getLogger(__name__)
 
 TELEGRAM_MAX_MESSAGE_LENGTH = 4096
+BOT_COMMANDS: tuple[BotCommand, ...] = (
+    BotCommand(command="ping", description="Check bot health"),
+    BotCommand(command="model", description="Show active brain and model"),
+    BotCommand(command="memory", description="List your saved long-term memories"),
+    BotCommand(command="forget", description="Delete a saved memory (/forget <id|all>)"),
+    BotCommand(command="clear", description="Clear short-term conversation history"),
+    BotCommand(command="help", description="Show available commands"),
+)
 
 
 def to_incoming(message: Message) -> IncomingMessage | None:
@@ -61,6 +69,10 @@ class TelegramChannelAdapter:
 
         self._dispatcher.include_router(router)
         try:
+            try:
+                await self._bot.set_my_commands(list(BOT_COMMANDS))
+            except Exception:
+                logger.warning("Failed to register Telegram bot commands menu", exc_info=True)
             await self._dispatcher.start_polling(self._bot)
         finally:
             await self._bot.session.close()

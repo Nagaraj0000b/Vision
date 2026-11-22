@@ -8,6 +8,7 @@ from google.genai import types
 from src.adapters.brains.gemini_adapter import GeminiBrainAdapter
 from src.adapters.brains.mock_adapter import MockBrainAdapter
 from src.adapters.channels.telegram_adapter import (
+    BOT_COMMANDS,
     TELEGRAM_MAX_MESSAGE_LENGTH,
     split_for_telegram,
     to_incoming,
@@ -169,3 +170,8 @@ def test_split_for_telegram_handles_boundaries() -> None:
 
     with pytest.raises(ValueError, match="positive"):
         split_for_telegram("hi", limit=0)
+
+
+def test_telegram_bot_commands_menu_includes_memory_and_clear() -> None:
+    names = {cmd.command for cmd in BOT_COMMANDS}
+    assert {"ping", "model", "memory", "forget", "clear", "help"} <= names
