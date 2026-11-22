@@ -7,7 +7,7 @@ brains:
   fallback: null
   providers:
     gemini:
-      model: gemini-2.5-flash
+      model: gemini-3.5-flash-lite
       api_key_env: GEMINI_API_KEY
     mock:
       model: mock-echo
