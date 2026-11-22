@@ -26,8 +26,6 @@ REQUIRED_ENV_KEYS = {
     "TELEGRAM_BOT_TOKEN",
     "OWNER_TELEGRAM_ID",
     "GEMINI_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "GROQ_API_KEY",
 }
 
 
@@ -60,6 +58,7 @@ def test_config_brain_selection_valid() -> None:
     fallback = brains["fallback"]
 
     assert active == "gemini"
+    assert set(providers.keys()) == {"gemini", "mock"}
     assert active in providers
     assert fallback is None or (fallback in providers and fallback != active)
 
@@ -72,9 +71,12 @@ def test_config_contains_no_secrets() -> None:
     for name, settings in providers.items():
         assert isinstance(settings, dict), f"Provider {name} must be a mapping"
         assert "api_key" not in settings
-        api_key_env = settings.get("api_key_env")
-        assert isinstance(api_key_env, str)
-        assert ENV_VAR_PATTERN.match(api_key_env)
+        if name == "mock":
+            assert "api_key_env" not in settings or settings["api_key_env"] is None
+        else:
+            api_key_env = settings.get("api_key_env")
+            assert isinstance(api_key_env, str)
+            assert ENV_VAR_PATTERN.match(api_key_env)
 
 
 def test_env_example_has_required_empty_keys() -> None:
@@ -88,6 +90,6 @@ def test_env_example_has_required_empty_keys() -> None:
         assert sep == "=", f"Malformed line in .env.example: {line}"
         entries[key] = value
 
-    assert REQUIRED_ENV_KEYS.issubset(entries.keys())
+    assert set(entries.keys()) == REQUIRED_ENV_KEYS
     for key in REQUIRED_ENV_KEYS:
         assert entries[key] == "", f"{key} must be empty in .env.example"
