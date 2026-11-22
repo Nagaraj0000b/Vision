@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiogram.types import Chat, Message, User
+from google.genai import types
 
 from src.adapters.brains.gemini_adapter import GeminiBrainAdapter
 from src.adapters.brains.mock_adapter import MockBrainAdapter
@@ -11,15 +12,24 @@ from src.adapters.channels.telegram_adapter import (
     split_for_telegram,
     to_incoming,
 )
+from src.domain.memory import ChatMessage
+
+_T0 = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 
 
 class _StubModels:
     def __init__(self, response_text: str | None) -> None:
         self._response_text = response_text
-        self.calls: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, list[types.Content], types.GenerateContentConfig | None]] = []
 
-    async def generate_content(self, *, model: str, contents: str) -> SimpleNamespace:
-        self.calls.append((model, contents))
+    async def generate_content(
+        self,
+        *,
+        model: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig | None = None,
+    ) -> SimpleNamespace:
+        self.calls.append((model, contents, config))
         return SimpleNamespace(text=self._response_text)
 
 
@@ -31,31 +41,66 @@ class _StubGenAIClient:
 
 async def test_mock_brain_adapter_echoes_and_exposes_metadata() -> None:
     adapter = MockBrainAdapter(model_id="mock-echo")
+    msgs = (
+        ChatMessage(role="user", content="first", created_at=_T0),
+        ChatMessage(role="assistant", content="ack", created_at=_T0),
+        ChatMessage(role="user", content="hello", created_at=_T0),
+    )
 
-    response = await adapter.generate(user_id="100001", prompt="hello")
-
+    response = await adapter.generate(user_id="100001", messages=msgs)
     assert response.provider == "mock"
     assert response.model_id == "mock-echo"
-    assert response.text == "🤖 [mock-echo] You said: hello"
+    assert response.text == "🤖 [mock-echo] You said: hello (history: 3 msgs, summary: no)"
+
+    with_summary = await adapter.generate(
+        user_id="100001",
+        messages=msgs,
+        system_prompt="earlier context",
+    )
+    assert with_summary.text == "🤖 [mock-echo] You said: hello (history: 3 msgs, summary: yes)"
+
+    with pytest.raises(ValueError, match="messages"):
+        await adapter.generate(user_id="100001", messages=())
 
 
-async def test_gemini_brain_adapter_maps_response_and_rejects_empty_text() -> None:
+async def test_gemini_brain_adapter_maps_roles_system_instruction_and_errors() -> None:
     stub_client = _StubGenAIClient(response_text="  Gemini reply  ")
     adapter = GeminiBrainAdapter(client=stub_client, model_id="gemini-3.5-flash-lite")
+    msgs = (
+        ChatMessage(role="user", content="hi", created_at=_T0),
+        ChatMessage(role="assistant", content="hello", created_at=_T0),
+        ChatMessage(role="user", content="how are you?", created_at=_T0),
+    )
 
-    response = await adapter.generate(user_id="100001", prompt="hi")
+    response = await adapter.generate(
+        user_id="100001",
+        messages=msgs,
+        system_prompt="Earlier summary text",
+    )
 
     assert response.provider == "gemini"
     assert response.model_id == "gemini-3.5-flash-lite"
     assert response.text == "Gemini reply"
-    assert stub_client.models.calls == [("gemini-3.5-flash-lite", "hi")]
+    assert len(stub_client.models.calls) == 1
+    model, contents, config = stub_client.models.calls[0]
+    assert model == "gemini-3.5-flash-lite"
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert [c.parts[0].text for c in contents if c.parts] == ["hi", "hello", "how are you?"]
+    assert config is not None
+    assert config.system_instruction == "Earlier summary text"
+
+    await adapter.generate(user_id="100001", messages=(msgs[0],))
+    assert stub_client.models.calls[1][2] is None
 
     empty_adapter = GeminiBrainAdapter(
         client=_StubGenAIClient(response_text="   "),
         model_id="gemini-3.5-flash-lite",
     )
     with pytest.raises(ValueError, match="empty response"):
-        await empty_adapter.generate(user_id="100001", prompt="hi")
+        await empty_adapter.generate(user_id="100001", messages=(msgs[0],))
+
+    with pytest.raises(ValueError, match="messages"):
+        await adapter.generate(user_id="100001", messages=())
 
 
 def test_to_incoming_maps_text_message_and_ignores_non_text() -> None:

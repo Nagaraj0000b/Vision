@@ -6,6 +6,7 @@
 *.db-wal
 *.db-shm
 *.sqlite
+data/
 *.key
 *.pem
 credentials.json

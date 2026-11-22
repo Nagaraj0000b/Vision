@@ -1,6 +1,8 @@
+from collections.abc import Sequence
 from typing import Protocol
 
 from src.domain.brain import BrainResponse
+from src.domain.memory import ChatMessage
 
 
 class IChatBrain(Protocol):
@@ -16,12 +18,18 @@ class IChatBrain(Protocol):
         """Return the active model identifier."""
         ...
 
-    async def generate(self, user_id: str, prompt: str) -> BrainResponse:
-        """Generate a reply for ``user_id`` given ``prompt``.
+    async def generate(
+        self,
+        user_id: str,
+        messages: Sequence[ChatMessage],
+        system_prompt: str | None = None,
+    ) -> BrainResponse:
+        """Generate a reply for ``user_id`` given multi-turn ``messages``.
 
         Args:
             user_id: Authenticated user identifier for isolation/tracing.
-            prompt: Sanitized user text prompt.
+            messages: Chronological sequence of conversation messages.
+            system_prompt: Optional system instruction (e.g., rolling summary).
 
         Returns:
             A normalized ``BrainResponse`` containing generated text.

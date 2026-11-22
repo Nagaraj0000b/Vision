@@ -14,3 +14,10 @@ brains:
 
 channel:
   active: telegram
+
+memory:
+  backend: sqlite
+  db_path: data/vision.db
+  max_recent_messages: 20
+  summarize_after_messages: 20
+  keep_recent_messages: 8
