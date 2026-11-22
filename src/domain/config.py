@@ -94,6 +94,32 @@ class MemoryConfig(BaseModel):
         return self
 
 
+class LongTermMemoryConfig(BaseModel):
+    """Long-term personal fact memory and hybrid vector search configuration."""
+
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool = True
+    backend: Literal["sqlite", "memory"] = "sqlite"
+    db_path: str = Field(default="data/vision.db", min_length=1)
+    embedder: Literal["gemini", "mock"] = "gemini"
+    decision_engine: Literal["gemini", "mock"] = "gemini"
+    embedding_model: str = Field(default="gemini-embedding-2", min_length=1)
+    embedding_dims: int = Field(default=768, ge=8, le=3072)
+    decision_model: str = Field(default="gemini-decision-1", min_length=1)
+    decision_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    top_k: int = Field(default=5, ge=1, le=20)
+    dedup_distance_threshold: float = Field(default=0.15, ge=0.0, le=2.0)
+
+    @field_validator("db_path")
+    @classmethod
+    def _validate_db_path(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("db_path must not be blank")
+        return cleaned
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -103,3 +129,4 @@ class AppConfig(BaseModel):
     brains: BrainsConfig
     channel: ChannelConfig
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    long_term_memory: LongTermMemoryConfig = Field(default_factory=LongTermMemoryConfig)

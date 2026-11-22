@@ -21,3 +21,16 @@ memory:
   max_recent_messages: 20
   summarize_after_messages: 20
   keep_recent_messages: 8
+
+long_term_memory:
+  enabled: true
+  backend: sqlite
+  db_path: data/vision.db
+  embedder: gemini
+  decision_engine: gemini
+  embedding_model: gemini-embedding-2
+  embedding_dims: 768
+  decision_model: gemini-decision-1
+  decision_threshold: 0.6
+  top_k: 5
+  dedup_distance_threshold: 0.15

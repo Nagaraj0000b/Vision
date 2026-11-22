@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from src.core.auth_guard import AuthGuard
+from src.core.fact_memory import FactMemoryService
 from src.core.summarizer import ConversationSummarizer
 from src.domain.config import MemoryConfig
 from src.domain.memory import ChatMessage
@@ -18,10 +19,13 @@ HELP_REPLY = (
     "👋 Available commands:\n"
     "• /ping — check bot health\n"
     "• /model — show active brain and model\n"
-    "• /clear — clear your conversation history\n"
+    "• /memory — list your saved long-term memories\n"
+    "• /forget <id|all> — delete a saved long-term memory\n"
+    "• /clear — clear your short-term conversation history\n"
     "Or send any message to chat."
 )
 CLEAR_REPLY = "🧹 Conversation history cleared."
+MEMORY_DISABLED_REPLY = "🧠 Long-term memory is currently disabled."
 TIMEOUT_REPLY = "⏳ The brain took too long to respond. Please try again."
 ERROR_REPLY = "⚠️ Sorry, something went wrong. Please try again."
 
@@ -35,14 +39,16 @@ class AgentOrchestrator:
         brain: IChatBrain,
         memory: IMemoryStore,
         memory_config: MemoryConfig | None = None,
+        fact_memory: FactMemoryService | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        """Initialize the orchestrator with guard, brain, memory store, and options."""
+        """Initialize the orchestrator with guard, brain, memory stores, and options."""
         self._guard = guard
         self._brain = brain
         self._memory = memory
         self._memory_config = memory_config if memory_config is not None else MemoryConfig()
+        self._fact_memory = fact_memory
         self._timeout_seconds = timeout_seconds
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
         self._summarizer = ConversationSummarizer(
@@ -88,11 +94,12 @@ class AgentOrchestrator:
 
         user_msg = ChatMessage(role="user", content=text, created_at=self._clock())
         turn_messages = (*history, user_msg)
-        system_prompt = (
-            f"Summary of the earlier conversation with this user:\n{context.summary}"
-            if context.summary
-            else None
+        recalled_facts = (
+            await self._fact_memory.recall_facts(message.user_id, text)
+            if self._fact_memory is not None
+            else ()
         )
+        system_prompt = FactMemoryService.build_system_prompt(context.summary, recalled_facts)
 
         try:
             response = await asyncio.wait_for(
@@ -127,16 +134,23 @@ class AgentOrchestrator:
             return self._reply(message, reply_text)
 
         await self._summarizer.maybe_summarize(message.user_id)
+        if self._fact_memory is not None:
+            await self._fact_memory.maybe_extract_and_save(message.user_id, text)
         return self._reply(message, reply_text)
 
     async def _handle_command(self, message: IncomingMessage, text: str) -> OutgoingMessage:
-        token = text.split(maxsplit=1)[0]
-        command = token.split("@", maxsplit=1)[0].lower()
+        parts = text.split(maxsplit=1)
+        command = parts[0].split("@", maxsplit=1)[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
 
         if command == "/ping":
             return self._reply(message, "pong 🏓")
         if command == "/model":
             return self._reply(message, f"🧠 {self._brain.provider} · {self._brain.model_id}")
+        if command == "/memory":
+            return await self._handle_memory_command(message)
+        if command == "/forget":
+            return await self._handle_forget_command(message, arg)
         if command == "/clear":
             try:
                 await self._memory.clear_history(message.user_id)
@@ -145,6 +159,26 @@ class AgentOrchestrator:
                 return self._reply(message, ERROR_REPLY)
             return self._reply(message, CLEAR_REPLY)
         return self._reply(message, HELP_REPLY)
+
+    async def _handle_memory_command(self, message: IncomingMessage) -> OutgoingMessage:
+        if self._fact_memory is None:
+            return self._reply(message, MEMORY_DISABLED_REPLY)
+        try:
+            body = await self._fact_memory.format_memory_list(message.user_id)
+        except Exception:
+            logger.exception("Long-term memory list error for user_id=%s", message.user_id)
+            return self._reply(message, ERROR_REPLY)
+        return self._reply(message, body)
+
+    async def _handle_forget_command(self, message: IncomingMessage, arg: str) -> OutgoingMessage:
+        if self._fact_memory is None:
+            return self._reply(message, MEMORY_DISABLED_REPLY)
+        try:
+            body = await self._fact_memory.handle_forget(message.user_id, arg)
+        except Exception:
+            logger.exception("Long-term memory forget error for user_id=%s", message.user_id)
+            return self._reply(message, ERROR_REPLY)
+        return self._reply(message, body)
 
     @staticmethod
     def _reply(message: IncomingMessage, text: str) -> OutgoingMessage:

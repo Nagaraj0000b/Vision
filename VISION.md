@@ -146,7 +146,7 @@ This is **not** a simple chatbot wrapper. **Vision** is a personal digital opera
 
 #### Memory & Hybrid Vector Database
 - [x] **4.** Short-Term Chat History + Auto-Summarization *(SQLite)*
-- [ ] **5.** Long-Term Personal Fact Memory + **Hybrid Vector DB** (`sqlite-vec` + `FTS5` + Free Gemini Embeddings) + `/memory` view/delete
+- [x] **5.** Long-Term Personal Fact Memory + **Hybrid Vector DB** (`sqlite-vec` + `FTS5` + Free Gemini Embeddings) + `/memory` view/delete
 - [ ] **6.** Custom Per-User Persona & Preferences *(tone, English/Hinglish, timezone, `₹` currency)*
 
 #### Multimodal Mobile UX
