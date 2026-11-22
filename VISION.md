@@ -133,9 +133,9 @@ This is **not** a simple chatbot wrapper. **Vision** is a personal digital opera
 
 ### Locked Core Foundation *(Build First)*
 - [x] **Setup 1:** Antigravity 2.0 Rules, Context (`AGENTS.md`, `.agents/rules/`, `.agents/workflows/`) & Private GitHub Repo
-- [ ] **Setup 2:** Python 3.12 (`uv`), Hexagonal `src/` Skeleton, `config.yaml`, `.env.example` & Smoke Tests
-- [ ] **Setup 3:** Telegram Bot (`@BotFather`), Owner ID & Locked Local `.env` (`chmod 600`)
-- [ ] **Setup 4:** Simple SOLID AI Agent Smoke Test via Telegram + **Brain Swap Test** + Redacting Logger
+- [x] **Setup 2:** Python 3.12 (`uv`), Hexagonal `src/` Skeleton, `config.yaml`, `.env.example` & Smoke Tests
+- [x] **Setup 3:** Telegram Bot (`@BotFather`), Owner ID & Locked Local `.env` (`chmod 600`)
+- [x] **Setup 4:** Simple SOLID AI Agent Smoke Test via Telegram + **Brain Swap Test** + Redacting Logger
 
 ### Post-Foundation Features *(Select & Order Incrementally)*
 
@@ -145,7 +145,7 @@ This is **not** a simple chatbot wrapper. **Vision** is a personal digital opera
 - [ ] **3.** Owner Admin Telegram Panel (`/invite`, `/revoke`, `/users`, `/stats`, `/switch_model`)
 
 #### Memory & Hybrid Vector Database
-- [ ] **4.** Short-Term Chat History + Auto-Summarization *(SQLite)*
+- [x] **4.** Short-Term Chat History + Auto-Summarization *(SQLite)*
 - [ ] **5.** Long-Term Personal Fact Memory + **Hybrid Vector DB** (`sqlite-vec` + `FTS5` + Free Gemini Embeddings) + `/memory` view/delete
 - [ ] **6.** Custom Per-User Persona & Preferences *(tone, English/Hinglish, timezone, `₹` currency)*
 
