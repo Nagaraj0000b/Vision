@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -60,6 +60,40 @@ class ChannelConfig(BaseModel):
     active: str = Field(min_length=1)
 
 
+class MemoryConfig(BaseModel):
+    """Short-term chat memory and rolling summarization configuration."""
+
+    model_config = ConfigDict(frozen=True)
+
+    backend: Literal["sqlite", "memory"] = "sqlite"
+    db_path: str = Field(default="data/vision.db", min_length=1)
+    max_recent_messages: int = Field(default=20, ge=1)
+    summarize_after_messages: int = Field(default=20, ge=2)
+    keep_recent_messages: int = Field(default=8, ge=1)
+
+    @field_validator("db_path")
+    @classmethod
+    def _validate_db_path(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("db_path must not be blank")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_thresholds(self) -> Self:
+        if not (
+            0
+            < self.keep_recent_messages
+            < self.summarize_after_messages
+            <= self.max_recent_messages
+        ):
+            raise ValueError(
+                "Memory thresholds must satisfy "
+                "0 < keep_recent_messages < summarize_after_messages <= max_recent_messages"
+            )
+        return self
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -68,3 +102,4 @@ class AppConfig(BaseModel):
     app: AppMetadataConfig
     brains: BrainsConfig
     channel: ChannelConfig
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)

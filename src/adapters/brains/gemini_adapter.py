@@ -1,8 +1,16 @@
+from collections.abc import Sequence
 from typing import Protocol, Self
 
 from google import genai
+from google.genai import types
 
 from src.domain.brain import BrainResponse
+from src.domain.memory import ChatMessage, ChatRole
+
+_GEMINI_ROLE_MAP: dict[ChatRole, str] = {
+    "user": "user",
+    "assistant": "model",
+}
 
 
 class _GenerateContentResult(Protocol):
@@ -15,7 +23,8 @@ class _AsyncModels(Protocol):
         self,
         *,
         model: str,
-        contents: str,
+        contents: list[types.Content],
+        config: types.GenerateContentConfig | None = None,
     ) -> _GenerateContentResult: ...
 
 
@@ -61,12 +70,33 @@ class GeminiBrainAdapter:
         """Return the configured Gemini model identifier."""
         return self._model_id
 
-    async def generate(self, user_id: str, prompt: str) -> BrainResponse:
-        """Generate a text response asynchronously using ``client.aio.models.generate_content``."""
+    async def generate(
+        self,
+        user_id: str,
+        messages: Sequence[ChatMessage],
+        system_prompt: str | None = None,
+    ) -> BrainResponse:
+        """Generate a multi-turn response via ``client.aio.models.generate_content``."""
         _ = user_id
+        if not messages:
+            raise ValueError("messages must not be empty")
+
+        contents = [
+            types.Content(
+                role=_GEMINI_ROLE_MAP[msg.role],
+                parts=[types.Part.from_text(text=msg.content)],
+            )
+            for msg in messages
+        ]
+        config = (
+            types.GenerateContentConfig(system_instruction=system_prompt)
+            if system_prompt
+            else None
+        )
         result = await self._client.aio.models.generate_content(
             model=self._model_id,
-            contents=prompt,
+            contents=contents,
+            config=config,
         )
         text = (result.text or "").strip()
         if not text:

@@ -2,6 +2,7 @@ import logging
 
 import pytest
 
+from src.adapters.storage.in_memory_store import InMemoryStore
 from src.core.auth_guard import AuthGuard
 from src.core.orchestrator import (
     ERROR_REPLY,
@@ -19,7 +20,11 @@ STRANGER_ID = "999999"
 
 async def test_owner_text_routes_to_brain_and_replies() -> None:
     brain = FakeBrain(reply="Hi owner!")
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="hello there")
@@ -29,16 +34,23 @@ async def test_owner_text_routes_to_brain_and_replies() -> None:
     assert reply.text == "Hi owner!"
     assert reply.chat_id == "chat-1"
     assert reply.user_id == OWNER_ID
-    assert brain.calls == [(OWNER_ID, "hello there")]
+    assert len(brain.calls) == 1
+    assert brain.calls[0].user_id == OWNER_ID
+    assert [m.content for m in brain.calls[0].messages] == ["hello there"]
+    assert brain.calls[0].system_prompt is None
 
 
-@pytest.mark.parametrize("text", ["hello", "/ping", "/model"])
+@pytest.mark.parametrize("text", ["hello", "/ping", "/model", "/clear"])
 async def test_unauthorized_user_blocked_with_zero_brain_calls(
     text: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     brain = FakeBrain()
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     with caplog.at_level(logging.WARNING):
         reply = await orchestrator.handle(
@@ -57,7 +69,11 @@ async def test_unauthorized_user_blocked_with_zero_brain_calls(
 
 async def test_ping_replies_pong_without_brain() -> None:
     brain = FakeBrain()
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="/ping")
@@ -70,7 +86,11 @@ async def test_ping_replies_pong_without_brain() -> None:
 
 async def test_model_reports_active_provider_and_model_without_brain() -> None:
     brain = FakeBrain(provider="gemini", model_id="gemini-3.5-flash-lite")
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="/model")
@@ -95,7 +115,11 @@ async def test_unknown_command_returns_help_without_brain(
     expected: str,
 ) -> None:
     brain = FakeBrain()
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text=command)
@@ -109,7 +133,11 @@ async def test_unknown_command_returns_help_without_brain(
 async def test_brain_exception_returns_safe_message_no_traceback() -> None:
     secret_error = "upstream failed with AIzaFakeSecretKey1234567890abcdefghijk"
     brain = ExplodingBrain(error_message=secret_error)
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="tell me a joke")
@@ -127,6 +155,7 @@ async def test_brain_timeout_returns_safe_message() -> None:
     orchestrator = AgentOrchestrator(
         guard=AuthGuard(OWNER_ID),
         brain=brain,
+        memory=InMemoryStore(),
         timeout_seconds=0.02,
     )
 
@@ -140,7 +169,11 @@ async def test_brain_timeout_returns_safe_message() -> None:
 
 async def test_whitespace_only_message_returns_none_without_brain() -> None:
     brain = FakeBrain()
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="   \n\t  ")
@@ -152,7 +185,11 @@ async def test_whitespace_only_message_returns_none_without_brain() -> None:
 
 async def test_brain_whitespace_reply_returns_safe_error() -> None:
     brain = FakeBrain(reply="   ")
-    orchestrator = AgentOrchestrator(guard=AuthGuard(OWNER_ID), brain=brain)
+    orchestrator = AgentOrchestrator(
+        guard=AuthGuard(OWNER_ID),
+        brain=brain,
+        memory=InMemoryStore(),
+    )
 
     reply = await orchestrator.handle(
         IncomingMessage(user_id=OWNER_ID, chat_id="chat-1", text="hello")
