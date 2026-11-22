@@ -1,0 +1,20 @@
+app:
+  name: vision
+  log_level: INFO
+
+brains:
+  active: gemini
+  fallback: null
+  providers:
+    gemini:
+      model: gemini-2.5-flash
+      api_key_env: GEMINI_API_KEY
+    deepseek:
+      model: deepseek-chat
+      api_key_env: DEEPSEEK_API_KEY
+    groq:
+      model: llama-3.3-70b-versatile
+      api_key_env: GROQ_API_KEY
+
+channel:
+  active: telegram
