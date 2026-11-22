@@ -1,0 +1,41 @@
+# Secrets & local databases (NEVER commit!)
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+*.pem
+credentials.json
+token.json
+
+# Python & tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Editor / IDE directories
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+
+# Local AI / agent overrides and state
+*.local.md
+.claude/*.local.*
+.gemini/
