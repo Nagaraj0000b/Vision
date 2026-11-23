@@ -136,6 +136,7 @@ This is **not** a simple chatbot wrapper. **Vision** is a personal digital opera
 - [x] **Setup 2:** Python 3.12 (`uv`), Hexagonal `src/` Skeleton, `config.yaml`, `.env.example` & Smoke Tests
 - [x] **Setup 3:** Telegram Bot (`@BotFather`), Owner ID & Locked Local `.env` (`chmod 600`)
 - [x] **Setup 4:** Simple SOLID AI Agent Smoke Test via Telegram + **Brain Swap Test** + Redacting Logger
+- [x] **U1.** Per-User Message Debouncer, Concurrency Lock & Live Typing Indicator
 
 ### Post-Foundation Features *(Select & Order Incrementally)*
 

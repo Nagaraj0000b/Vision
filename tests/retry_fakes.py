@@ -22,13 +22,21 @@ class FakeClock:
 
 
 class FakeChannel:
-    """In-memory ``IMessagingChannel`` recording proactive sends and edits."""
+    """In-memory ``IMessagingChannel`` recording proactive sends, edits, and typing."""
 
-    def __init__(self, *, edit_succeeds: bool = True, send_succeeds: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        edit_succeeds: bool = True,
+        send_succeeds: bool = True,
+        fail_typing: bool = False,
+    ) -> None:
         self.edit_succeeds = edit_succeeds
         self.send_succeeds = send_succeeds
+        self.fail_typing = fail_typing
         self.sent: list[tuple[str | None, OutgoingMessage]] = []
         self.edits: list[tuple[str, str, str]] = []
+        self.typing_chats: list[str] = []
         self._next_id = 100
 
     async def run(self, handler: MessageHandler) -> None:
@@ -49,6 +57,11 @@ class FakeChannel:
     async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
         self.edits.append((chat_id, message_id, text))
         return self.edit_succeeds
+
+    async def send_typing(self, chat_id: str) -> None:
+        self.typing_chats.append(chat_id)
+        if self.fail_typing:
+            raise RuntimeError("typing failed")
 
 
 class FlakyBrain:

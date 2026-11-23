@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 CommitGuard = Callable[[], Awaitable[bool]]
 QueuedTurnExecutor = Callable[[RetryJob, CommitGuard], Awaitable[str | None]]
+UserLockProvider = Callable[[str], asyncio.Lock]
 
 
 class RetryWorker:
@@ -32,13 +33,16 @@ class RetryWorker:
         config: RetryQueueConfig | None = None,
         clock: Callable[[], datetime] | None = None,
         batch_limit: int = 10,
+        user_lock: UserLockProvider | None = None,
     ) -> None:
+        """Initialize the retry worker with store, channel, executor, and optional user lock."""
         self._store = store
         self._channel = channel
         self._executor = executor
         self._config = config if config is not None else RetryQueueConfig()
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
         self._batch_limit = batch_limit
+        self._user_lock = user_lock
 
     async def run(self) -> None:
         """Continuously poll and process due retry jobs until cancelled."""
@@ -73,6 +77,13 @@ class RetryWorker:
         return len(jobs)
 
     async def _process_one(self, job: RetryJob) -> None:
+        if self._user_lock is None:
+            await self._process_one_unlocked(job)
+            return
+        async with self._user_lock(job.user_id):
+            await self._process_one_unlocked(job)
+
+    async def _process_one_unlocked(self, job: RetryJob) -> None:
         now = self._clock().astimezone(UTC)
         if now > job.expires_at:
             logger.warning("Retry job %s expired for user_id=%s", job.id, job.user_id)

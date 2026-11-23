@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from aiogram import Bot
+from aiogram.enums import ChatAction
 
 from src.adapters.channels.telegram_adapter import (
     TELEGRAM_MAX_MESSAGE_LENGTH,
@@ -66,5 +67,23 @@ async def test_telegram_edit_message_handles_overflow_and_failures() -> None:
         bot.edit_message_text = AsyncMock(side_effect=RuntimeError("message not modified"))  # type: ignore[method-assign]
         failed = await adapter.edit_message("999", "501", "same")
         assert failed is False
+    finally:
+        await bot.session.close()
+
+
+async def test_telegram_send_typing_sends_chat_action_and_swallows_errors() -> None:
+    bot = Bot(token="123456:fake-test-token")
+    action_mock = AsyncMock()
+    bot.send_chat_action = action_mock  # type: ignore[method-assign]
+    adapter = TelegramChannelAdapter(token="unused", bot=bot)
+    try:
+        await adapter.send_typing("999")
+        assert action_mock.await_count == 1
+        assert action_mock.await_args is not None
+        assert action_mock.await_args.kwargs["chat_id"] == 999
+        assert action_mock.await_args.kwargs["action"] == ChatAction.TYPING
+
+        bot.send_chat_action = AsyncMock(side_effect=RuntimeError("telegram unreachable"))  # type: ignore[method-assign]
+        await adapter.send_typing("999")
     finally:
         await bot.session.close()

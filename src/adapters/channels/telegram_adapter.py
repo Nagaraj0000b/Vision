@@ -1,6 +1,7 @@
 import logging
 
 from aiogram import Bot, Dispatcher, F, Router
+from aiogram.enums import ChatAction
 from aiogram.types import BotCommand, Message
 
 from src.domain.messages import IncomingMessage, OutgoingMessage
@@ -126,3 +127,17 @@ class TelegramChannelAdapter:
                 exc_info=True,
             )
             return False
+
+    async def send_typing(self, chat_id: str) -> None:
+        """Send a best-effort Telegram ``typing...`` indicator, swallowing errors."""
+        try:
+            await self._bot.send_chat_action(
+                chat_id=int(chat_id),
+                action=ChatAction.TYPING,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to send Telegram typing indicator to chat_id=%s",
+                chat_id,
+                exc_info=True,
+            )

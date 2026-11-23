@@ -71,7 +71,10 @@ class GeminiDecisionAdapter:
         """Construct a ``GeminiDecisionAdapter`` from a raw Gemini API key."""
         if not api_key.strip():
             raise ValueError("api_key must not be empty")
-        client: GenAIDecisionClient = genai.Client(api_key=api_key)
+        client: GenAIDecisionClient = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta"},
+        )
         return cls(client=client, model_id=model_id)
 
     @property

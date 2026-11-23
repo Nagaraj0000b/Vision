@@ -44,3 +44,9 @@ retry_queue:
   max_age_seconds: 300
   poll_interval_seconds: 2.0
   max_pending_per_user: 3
+
+debounce:
+  enabled: true
+  debounce_seconds: 1.5
+  max_wait_seconds: 6.0
+  max_buffered_messages: 10

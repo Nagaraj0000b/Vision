@@ -24,3 +24,7 @@ class IMessagingChannel(Protocol):
     async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
         """Edit an existing message in ``chat_id``, returning ``False`` gracefully on error."""
         ...
+
+    async def send_typing(self, chat_id: str) -> None:
+        """Send a best-effort 'typing...' indicator to ``chat_id``, swallowing errors."""
+        ...

@@ -167,3 +167,30 @@ async def test_mock_decision_adapter_and_in_memory_fact_store() -> None:
     assert hits[0].source == "hybrid"
     assert await store.delete_fact("u2", fact.id) is False
     assert await store.delete_fact("u1", fact.id) is True
+
+
+def test_gemini_decision_adapter_from_api_key_sets_v1beta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict[str, Any]] = []
+    fake_client = _FakeDecisionClient(_FakeDecisionResponse(answers=None))
+
+    def _fake_genai_client(*, api_key: str, http_options: dict[str, str]) -> _FakeDecisionClient:
+        captured.append({"api_key": api_key, "http_options": http_options})
+        return fake_client
+
+    monkeypatch.setattr(
+        "src.adapters.brains.gemini_decision_adapter.genai.Client",
+        _fake_genai_client,
+    )
+    adapter = GeminiDecisionAdapter.from_api_key(
+        api_key="fake-gemini-key",
+        model_id="gemini-decision-1",
+    )
+    assert adapter._client is fake_client
+    assert captured == [
+        {
+            "api_key": "fake-gemini-key",
+            "http_options": {"api_version": "v1beta"},
+        }
+    ]

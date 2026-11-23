@@ -13,9 +13,14 @@ from src.bootstrap.container import (
     build_orchestrator,
 )
 from src.bootstrap.logging_setup import configure_logging
-from src.bootstrap.retry_container import build_retry_store, build_retry_worker
+from src.bootstrap.retry_container import (
+    build_message_debouncer,
+    build_retry_store,
+    build_retry_worker,
+)
 from src.bootstrap.settings import Secrets
 from src.core.fact_memory import FactMemoryService
+from src.core.message_debouncer import MessageDebouncer
 from src.interfaces.memory import IFactStore
 from src.interfaces.retry_queue import IRetryQueueStore
 
@@ -33,6 +38,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
     fact_store: IFactStore | None = None
     fact_memory: FactMemoryService | None = None
     retry_store: IRetryQueueStore | None = None
+    debouncer: MessageDebouncer | None = None
     worker_task: asyncio.Task[None] | None = None
 
     await memory.initialize()
@@ -62,13 +68,26 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             channel=channel,
         )
 
+        debouncer = build_message_debouncer(
+            config,
+            secrets,
+            orchestrator=orchestrator,
+            channel=channel,
+        )
+
         if retry_store is not None:
-            worker = build_retry_worker(config, retry_store, channel, orchestrator)
+            worker = build_retry_worker(
+                config,
+                retry_store,
+                channel,
+                orchestrator,
+                user_lock=debouncer.get_lock,
+            )
             worker_task = asyncio.create_task(worker.run(), name="retry-worker")
 
         logger.info(
             "Starting %s (brain=%s, model=%s, channel=%s, memory=%s, "
-            "long_term_memory=%s, retry_queue=%s)",
+            "long_term_memory=%s, retry_queue=%s, debounce=%s)",
             config.app.name,
             brain.provider,
             brain.model_id,
@@ -76,9 +95,12 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             config.memory.backend,
             config.long_term_memory.backend if config.long_term_memory.enabled else "disabled",
             config.retry_queue.backend if config.retry_queue.enabled else "disabled",
+            f"{config.debounce.debounce_seconds}s" if config.debounce.enabled else "disabled",
         )
-        await channel.run(orchestrator.handle)
+        await channel.run(debouncer.handle)
     finally:
+        if debouncer is not None:
+            await debouncer.close()
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

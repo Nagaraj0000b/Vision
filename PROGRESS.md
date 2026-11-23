@@ -1,7 +1,7 @@
 # Project Progress Log
 
 ## Current Stage
-- **Active Milestone:** Resilience Upgrade (R1) — Domain Error Classification & Bounded SQLite Retry Queue Implemented & Polished on `feat/r1-retry-queue`
+- **Active Milestone:** UX & Concurrency Upgrade (U1) — Per-User Message Debouncer, Shared Per-User Concurrency Lock & Live `typing...` Indicator Implemented & Polished on `feat/u1-message-debouncer`
 
 ## Completed
 - [x] **Setup 1:** Architecture & Vision locked in `VISION.md`, private GitHub repo created, and Antigravity 2.0 context (`AGENTS.md`, `.agents/rules/`, `.agents/workflows/`) configured
@@ -13,9 +13,11 @@
   - **Key files created/updated:** `src/domain/memory.py`, `src/domain/config.py`, `src/interfaces/memory.py`, `src/core/fact_memory.py`, `src/core/orchestrator.py`, `src/adapters/brains/gemini_embedder.py`, `src/adapters/brains/mock_embedder.py`, `src/adapters/brains/gemini_decision_adapter.py`, `src/adapters/brains/mock_decision_adapter.py`, `src/adapters/storage/sqlite_fact_store.py`, `src/adapters/storage/fact_store_helpers.py`, `src/adapters/storage/in_memory_fact_store.py`, `src/adapters/channels/telegram_adapter.py`, `src/bootstrap/container.py`, `src/bootstrap/main.py`, `tests/test_sqlite_fact_store.py`, `tests/test_fact_adapters.py`, `tests/test_fact_memory_service.py`, `tests/test_long_term_memory_swap.py`, `tests/test_adapters.py`
 - [x] **Resilience Upgrade (R1):** Domain Error Classification (`TransientBrainError` vs `PermanentBrainError`) + Bounded SQLite Retry Queue (`IRetryQueueStore`, `SQLiteRetryQueueStore`, `InMemoryRetryQueueStore`, `RetryWorker`) + Live `⏳` Telegram `send_message` / `edit_message` UX
   - **Key files created/updated:** `src/domain/errors.py`, `src/domain/retry.py`, `src/domain/config.py`, `src/interfaces/retry_queue.py`, `src/interfaces/channel.py`, `src/core/turn_runner.py`, `src/core/retry_policy.py`, `src/core/orchestrator.py`, `src/core/retry_worker.py`, `src/adapters/brains/gemini_adapter.py`, `src/adapters/channels/telegram_adapter.py`, `src/adapters/storage/sqlite_retry_store.py`, `src/adapters/storage/in_memory_retry_store.py`, `src/bootstrap/retry_container.py`, `src/bootstrap/container.py`, `src/bootstrap/main.py`, `config.yaml`, `tests/retry_fakes.py`, `tests/test_retry_domain.py`, `tests/test_orchestrator_retry.py`, `tests/test_retry_worker.py`, `tests/test_retry_store_contract.py`, `tests/test_sqlite_retry_store.py`, `tests/test_gemini_errors.py`, `tests/test_telegram_delivery.py`
+- [x] **UX & Concurrency Upgrade (U1):** Per-User Message Debouncer (`MessageDebouncer` with auth-first gate, slash-command bypass, `/clear` buffer drop, `debounce_seconds` / `max_wait_seconds` / `max_buffered_messages` burst coalescing) + Shared Per-User `asyncio.Lock` (live turns + `RetryWorker`) + Live Telegram `typing...` Indicator (`IMessagingChannel.send_typing` + `ChatAction.TYPING`)
+  - **Key files created/updated:** `src/domain/config.py`, `src/interfaces/channel.py`, `src/core/message_debouncer.py`, `src/core/retry_worker.py`, `src/adapters/channels/telegram_adapter.py`, `src/bootstrap/retry_container.py`, `src/bootstrap/main.py`, `config.yaml`, `tests/retry_fakes.py`, `tests/test_telegram_delivery.py`, `tests/test_message_debouncer.py`, `tests/test_user_concurrency_lock.py`
 
 ## Current Files / State
-- **Branch:** `feat/r1-retry-queue` — R1 implemented, polished, and verified offline (`pytest`, `mypy`, `ruff`).
+- **Branch:** `feat/u1-message-debouncer` — U1 implemented, polished, and verified offline (`check_boundaries`, `pytest`, `mypy`, `ruff`).
 
 ## Next Up
-- [ ] Live test R1 in Telegram (transient error `⏳` -> auto-retry edit, `/clear` cancelling queued jobs), merge `feat/r1-retry-queue` to `main`, and select the next vertical slice from `VISION.md` (e.g., Feature #1 Invite-Only Deep Links or Feature #6 Custom Per-User Persona).
+- [ ] Live test U1 in Telegram (burst text coalescing, `typing...` indicator, `/clear` dropping pending buffer), merge `feat/u1-message-debouncer` to `main`, and select the next vertical slice from `VISION.md` (e.g., Feature #1 Invite-Only Deep Links or Feature #6 Custom Per-User Persona).

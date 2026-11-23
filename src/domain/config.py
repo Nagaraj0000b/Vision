@@ -164,6 +164,26 @@ class RetryQueueConfig(BaseModel):
         return self
 
 
+class DebounceConfig(BaseModel):
+    """Per-user inbound message burst debouncing and coalescing configuration."""
+
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool = True
+    debounce_seconds: float = Field(default=1.5, gt=0.0)
+    max_wait_seconds: float = Field(default=6.0, gt=0.0)
+    max_buffered_messages: int = Field(default=10, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_wait_bounds(self) -> Self:
+        if self.max_wait_seconds < self.debounce_seconds:
+            raise ValueError(
+                f"max_wait_seconds ({self.max_wait_seconds}s) must be >= "
+                f"debounce_seconds ({self.debounce_seconds}s)"
+            )
+        return self
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -175,3 +195,4 @@ class AppConfig(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     long_term_memory: LongTermMemoryConfig = Field(default_factory=LongTermMemoryConfig)
     retry_queue: RetryQueueConfig = Field(default_factory=RetryQueueConfig)
+    debounce: DebounceConfig = Field(default_factory=DebounceConfig)
