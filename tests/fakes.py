@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from src.domain.brain import BrainResponse
 from src.domain.memory import ChatMessage, ConversationContext
+from src.domain.tools import ToolDefinition
 from src.interfaces.memory import IMemoryStore
 
 
@@ -39,6 +40,7 @@ class FakeBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         self.calls.append(BrainCall(user_id, tuple(messages), system_prompt))
         return BrainResponse(
@@ -69,6 +71,7 @@ class ExplodingBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         self.calls.append(BrainCall(user_id, tuple(messages), system_prompt))
         raise RuntimeError(self._error_message)
@@ -92,6 +95,7 @@ class SlowBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         self.calls.append(BrainCall(user_id, tuple(messages), system_prompt))
         await asyncio.sleep(self._delay_seconds)
@@ -128,6 +132,7 @@ class ScriptedBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         call = BrainCall(user_id, tuple(messages), system_prompt)
         is_summary = system_prompt is not None and "rolling summary" in system_prompt

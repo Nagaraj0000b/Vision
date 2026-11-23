@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from src.domain.brain import BrainResponse
 from src.domain.memory import ChatMessage
 from src.domain.messages import OutgoingMessage
+from src.domain.tools import ToolDefinition
 from src.interfaces.channel import MessageHandler
 
 
@@ -91,6 +92,7 @@ class FlakyBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         self.calls.append((user_id, tuple(messages), system_prompt))
         if not self._outcomes:

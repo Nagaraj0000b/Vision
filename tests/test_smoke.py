@@ -19,6 +19,7 @@ HEXAGONAL_PACKAGES = [
     "src.adapters.brains",
     "src.adapters.channels",
     "src.adapters.storage",
+    "src.adapters.tools",
     "src.bootstrap",
 ]
 
@@ -26,6 +27,7 @@ REQUIRED_ENV_KEYS = {
     "TELEGRAM_BOT_TOKEN",
     "OWNER_TELEGRAM_ID",
     "GEMINI_API_KEY",
+    "TAVILY_API_KEY",
 }
 
 

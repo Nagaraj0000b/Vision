@@ -11,6 +11,7 @@ from src.domain.brain import BrainResponse
 from src.domain.config import LongTermMemoryConfig
 from src.domain.memory import ChatMessage, DecisionVerdict
 from src.domain.messages import IncomingMessage
+from src.domain.tools import ToolDefinition
 
 
 class _RecordingBrain:
@@ -32,6 +33,7 @@ class _RecordingBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         _ = (user_id, messages)
         if system_prompt == FACT_EXTRACTION_SYSTEM_PROMPT:

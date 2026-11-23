@@ -5,14 +5,15 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
+from src.adapters.brains.gemini_tool_mapper import (
+    parse_genai_response,
+    to_genai_contents,
+    to_genai_tools,
+)
 from src.domain.brain import BrainResponse
 from src.domain.errors import BrainError, PermanentBrainError, TransientBrainError
-from src.domain.memory import ChatMessage, ChatRole
-
-_GEMINI_ROLE_MAP: dict[ChatRole, str] = {
-    "user": "user",
-    "assistant": "model",
-}
+from src.domain.memory import ChatMessage
+from src.domain.tools import ToolDefinition
 
 _TRANSIENT_CLIENT_CODES = frozenset({408, 429})
 
@@ -115,24 +116,24 @@ class GeminiBrainAdapter:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         """Generate a multi-turn response via ``client.aio.models.generate_content``."""
         _ = user_id
         if not messages:
             raise ValueError("messages must not be empty")
 
-        contents = [
-            types.Content(
-                role=_GEMINI_ROLE_MAP[msg.role],
-                parts=[types.Part.from_text(text=msg.content)],
+        contents = to_genai_contents(messages)
+        genai_tools = to_genai_tools(tools)
+        config: types.GenerateContentConfig | None = None
+        if system_prompt or genai_tools:
+            config = types.GenerateContentConfig(
+                system_instruction=system_prompt if system_prompt else None,
+                tools=genai_tools if genai_tools else None,
+                automatic_function_calling=(
+                    types.AutomaticFunctionCallingConfig(disable=True) if genai_tools else None
+                ),
             )
-            for msg in messages
-        ]
-        config = (
-            types.GenerateContentConfig(system_instruction=system_prompt)
-            if system_prompt
-            else None
-        )
         try:
             result = await self._client.aio.models.generate_content(
                 model=self._model_id,
@@ -142,11 +143,4 @@ class GeminiBrainAdapter:
         except Exception as exc:
             raise translate_genai_error(exc) from exc
 
-        text = (result.text or "").strip()
-        if not text:
-            raise ValueError("Gemini returned an empty response")
-        return BrainResponse(
-            text=text,
-            provider=self.provider,
-            model_id=self._model_id,
-        )
+        return parse_genai_response(result, provider=self.provider, model_id=self._model_id)

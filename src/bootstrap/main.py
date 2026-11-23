@@ -19,10 +19,12 @@ from src.bootstrap.retry_container import (
     build_retry_worker,
 )
 from src.bootstrap.settings import Secrets
+from src.bootstrap.tools_container import build_agent_loop, build_tool_registry
 from src.core.fact_memory import FactMemoryService
 from src.core.message_debouncer import MessageDebouncer
 from src.interfaces.memory import IFactStore
 from src.interfaces.retry_queue import IRetryQueueStore
+from src.interfaces.tools import IToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
     fact_store: IFactStore | None = None
     fact_memory: FactMemoryService | None = None
     retry_store: IRetryQueueStore | None = None
+    tool_registry: IToolRegistry | None = None
     debouncer: MessageDebouncer | None = None
     worker_task: asyncio.Task[None] | None = None
 
@@ -57,6 +60,12 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             retry_store = build_retry_store(config)
             await retry_store.initialize()
 
+        if config.tools.enabled:
+            tool_registry = build_tool_registry(config, secrets)
+            if tool_registry is not None:
+                await tool_registry.initialize()
+
+        agent_loop = build_agent_loop(config, brain=brain, tool_registry=tool_registry)
         channel = build_channel(config, secrets)
         orchestrator = build_orchestrator(
             config,
@@ -66,6 +75,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             fact_memory=fact_memory,
             retry_store=retry_store,
             channel=channel,
+            agent_loop=agent_loop,
         )
 
         debouncer = build_message_debouncer(
@@ -87,7 +97,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
 
         logger.info(
             "Starting %s (brain=%s, model=%s, channel=%s, memory=%s, "
-            "long_term_memory=%s, retry_queue=%s, debounce=%s)",
+            "long_term_memory=%s, retry_queue=%s, debounce=%s, tools=%s)",
             config.app.name,
             brain.provider,
             brain.model_id,
@@ -96,6 +106,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             config.long_term_memory.backend if config.long_term_memory.enabled else "disabled",
             config.retry_queue.backend if config.retry_queue.enabled else "disabled",
             f"{config.debounce.debounce_seconds}s" if config.debounce.enabled else "disabled",
+            len(tool_registry.list_tools()) if tool_registry is not None else 0,
         )
         await channel.run(debouncer.handle)
     finally:
@@ -105,6 +116,8 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker_task
+        if tool_registry is not None:
+            await tool_registry.close()
         if retry_store is not None:
             await retry_store.close()
         if fact_store is not None:

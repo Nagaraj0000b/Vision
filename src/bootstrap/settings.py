@@ -14,6 +14,7 @@ class Secrets(BaseSettings):
     telegram_bot_token: SecretStr
     owner_telegram_id: str
     gemini_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
 
     @field_validator("telegram_bot_token")
     @classmethod
@@ -30,7 +31,7 @@ class Secrets(BaseSettings):
             raise ValueError("OWNER_TELEGRAM_ID must be a numeric Telegram user ID")
         return cleaned
 
-    @field_validator("gemini_api_key", mode="before")
+    @field_validator("gemini_api_key", "tavily_api_key", mode="before")
     @classmethod
     def _normalize_optional_key(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -42,4 +43,6 @@ class Secrets(BaseSettings):
         values = [self.telegram_bot_token.get_secret_value()]
         if self.gemini_api_key is not None:
             values.append(self.gemini_api_key.get_secret_value())
+        if self.tavily_api_key is not None:
+            values.append(self.tavily_api_key.get_secret_value())
         return [value for value in values if value]

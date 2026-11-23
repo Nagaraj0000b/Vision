@@ -50,3 +50,11 @@ debounce:
   debounce_seconds: 1.5
   max_wait_seconds: 6.0
   max_buffered_messages: 10
+
+tools:
+  enabled: true
+  max_steps: 5
+  tool_timeout_seconds: 15.0
+  max_tool_output_chars: 8000
+  web_search_backend: tavily
+  web_search_max_results: 5
