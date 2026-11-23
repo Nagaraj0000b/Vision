@@ -184,6 +184,19 @@ class DebounceConfig(BaseModel):
         return self
 
 
+class ToolsConfig(BaseModel):
+    """Agentic tool-calling loop, MCP host, and web search configuration."""
+
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool = True
+    max_steps: int = Field(default=5, ge=1, le=20)
+    tool_timeout_seconds: float = Field(default=15.0, gt=0.0)
+    max_tool_output_chars: int = Field(default=8000, ge=256)
+    web_search_backend: Literal["tavily", "mock"] = "tavily"
+    web_search_max_results: int = Field(default=5, ge=1, le=20)
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -196,3 +209,4 @@ class AppConfig(BaseModel):
     long_term_memory: LongTermMemoryConfig = Field(default_factory=LongTermMemoryConfig)
     retry_queue: RetryQueueConfig = Field(default_factory=RetryQueueConfig)
     debounce: DebounceConfig = Field(default_factory=DebounceConfig)
+    tools: ToolsConfig = Field(default_factory=ToolsConfig)

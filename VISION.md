@@ -156,8 +156,8 @@ This is **not** a simple chatbot wrapper. **Vision** is a personal digital opera
 - [ ] **9.** Image / Photo / Screenshot Vision *(receipts, posters, notes, error screenshots)*
 
 #### Agentic Tools & Everyday Superpowers (MCP)
-- [ ] **10.** Core Tool-Calling Agent Loop + MCP Host + `max_steps` Infinite-Loop Breaker *(prereq for #11–#23)*
-- [ ] **11.** Live Web Search & Webpage Research *(Tavily / Exa Free or SearXNG)*
+- [x] **10.** Core Tool-Calling Agent Loop + MCP Host + `max_steps` Infinite-Loop Breaker *(prereq for #11–#23)*
+- [x] **11.** Live Web Search & Webpage Research *(Tavily / Exa Free or SearXNG)*
 - [ ] **12.** Smart Live Utilities *(Weather, Currency, Stocks/Crypto, Flight/Train status)*
 - [ ] **13.** Natural-Language Task / To-Do / Habit Tracker *(SQLite)*
 - [ ] **14.** Expense & Receipt Tracker + Monthly Summaries *(SQLite + optional #9 Vision)*

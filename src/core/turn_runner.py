@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from src.core.agent_loop import AgentLoop
 from src.core.fact_memory import FactMemoryService
 from src.core.summarizer import ConversationSummarizer
 from src.domain.config import MemoryConfig
@@ -26,7 +27,7 @@ class PreparedTurn:
 
 
 class ConversationTurnRunner:
-    """Executes the memory-recall -> brain-generate -> memory-commit lifecycle."""
+    """Executes the memory-recall -> brain/tool-loop -> memory-commit lifecycle."""
 
     def __init__(
         self,
@@ -34,13 +35,16 @@ class ConversationTurnRunner:
         memory: IMemoryStore,
         memory_config: MemoryConfig,
         fact_memory: FactMemoryService | None = None,
+        agent_loop: AgentLoop | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
+        """Initialize the turn runner with brain, memory stores, and optional tool loop."""
         self._brain = brain
         self._memory = memory
         self._memory_config = memory_config
         self._fact_memory = fact_memory
+        self._agent_loop = agent_loop
         self._timeout_seconds = timeout_seconds
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
         self._summarizer = ConversationSummarizer(
@@ -76,14 +80,21 @@ class ConversationTurnRunner:
         system_prompt = FactMemoryService.build_system_prompt(context.summary, recalled_facts)
 
         try:
-            response = await asyncio.wait_for(
-                self._brain.generate(
+            if self._agent_loop is not None:
+                response = await self._agent_loop.run(
                     user_id=user_id,
                     messages=turn_messages,
                     system_prompt=system_prompt,
-                ),
-                timeout=self._timeout_seconds,
-            )
+                )
+            else:
+                response = await asyncio.wait_for(
+                    self._brain.generate(
+                        user_id=user_id,
+                        messages=turn_messages,
+                        system_prompt=system_prompt,
+                    ),
+                    timeout=self._timeout_seconds,
+                )
         except TimeoutError as exc:
             raise TransientBrainError("brain:timeout") from exc
         except BrainError:

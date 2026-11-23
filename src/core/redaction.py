@@ -7,6 +7,7 @@ _MIN_SECRET_LENGTH = 8
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), REDACTED),
+    (re.compile(r"tvly-[0-9A-Za-z_-]{16,}"), REDACTED),
     (re.compile(r"(?<![0-9])\d{6,12}:[A-Za-z0-9_-]{30,}"), REDACTED),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), f"Bearer {REDACTED}"),
 )

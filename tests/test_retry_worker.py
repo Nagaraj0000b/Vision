@@ -17,6 +17,7 @@ from src.domain.config import RetryQueueConfig
 from src.domain.errors import PermanentBrainError, TransientBrainError
 from src.domain.memory import ChatMessage
 from src.domain.messages import IncomingMessage
+from src.domain.tools import ToolDefinition
 from tests.retry_fakes import FakeChannel, FakeClock, FlakyBrain
 
 OWNER_ID = "100001"
@@ -178,9 +179,10 @@ async def test_cancelled_mid_flight_discards_reply_and_skips_memory() -> None:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         await store.clear_user_jobs(OWNER_ID)
-        return await orig_generate(user_id, messages, system_prompt)
+        return await orig_generate(user_id, messages, system_prompt, tools)
 
     orch._turns._brain.generate = _cancel_during_generate  # type: ignore[method-assign]
     clock.advance(10)

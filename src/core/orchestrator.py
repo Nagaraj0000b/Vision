@@ -2,6 +2,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
+from src.core.agent_loop import AgentLoop
 from src.core.auth_guard import AuthGuard
 from src.core.fact_memory import FactMemoryService
 from src.core.retry_policy import (
@@ -52,10 +53,11 @@ class AgentOrchestrator:
         retry_store: IRetryQueueStore | None = None,
         channel: IMessagingChannel | None = None,
         retry_config: RetryQueueConfig | None = None,
+        agent_loop: AgentLoop | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        """Initialize the orchestrator with guard, brain, memory, and optional retry queue."""
+        """Initialize the orchestrator with guard, brain, memory, and optional retry/tools."""
         self._guard = guard
         self._brain = brain
         self._memory = memory
@@ -69,6 +71,7 @@ class AgentOrchestrator:
             memory=memory,
             memory_config=memory_config if memory_config is not None else MemoryConfig(),
             fact_memory=fact_memory,
+            agent_loop=agent_loop,
             timeout_seconds=timeout_seconds,
             clock=self._clock,
         )

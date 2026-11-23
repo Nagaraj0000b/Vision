@@ -12,6 +12,7 @@ from src.domain.brain import BrainResponse
 from src.domain.config import DebounceConfig, RetryQueueConfig
 from src.domain.memory import ChatMessage
 from src.domain.messages import IncomingMessage
+from src.domain.tools import ToolDefinition
 from tests.retry_fakes import FakeChannel, FakeClock
 
 USER_A = "100001"
@@ -51,6 +52,7 @@ class _TrackingBrain:
         user_id: str,
         messages: Sequence[ChatMessage],
         system_prompt: str | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> BrainResponse:
         _ = system_prompt
         text = messages[-1].content

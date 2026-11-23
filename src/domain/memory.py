@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ChatRole = Literal["user", "assistant"]
+from src.domain.tools import ToolCall, ToolResult
+
+ChatRole = Literal["user", "assistant", "tool"]
 FactSource = Literal["vector", "keyword", "hybrid"]
 
 
@@ -14,18 +16,29 @@ def _require_tz_aware(value: datetime) -> datetime:
 
 
 class ChatMessage(BaseModel):
-    """Single immutable conversation turn stored for a user."""
+    """Single immutable conversation turn stored or passed to an ``IChatBrain``."""
 
     model_config = ConfigDict(frozen=True)
 
     role: ChatRole
-    content: str = Field(min_length=1)
+    content: str = ""
     created_at: datetime
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_results: tuple[ToolResult, ...] = ()
+    provider_metadata: tuple[tuple[str, str], ...] = ()
 
     @field_validator("created_at")
     @classmethod
     def _validate_tz_aware(cls, value: datetime) -> datetime:
         return _require_tz_aware(value)
+
+    @model_validator(mode="after")
+    def _require_payload(self) -> Self:
+        if not self.content.strip() and not self.tool_calls and not self.tool_results:
+            raise ValueError(
+                "ChatMessage must contain non-empty content, tool_calls, or tool_results"
+            )
+        return self
 
 
 class ConversationContext(BaseModel):

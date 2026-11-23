@@ -12,6 +12,7 @@ from src.adapters.storage.in_memory_store import InMemoryStore
 from src.adapters.storage.sqlite_fact_store import SQLiteFactStore
 from src.adapters.storage.sqlite_memory_store import SQLiteMemoryStore
 from src.bootstrap.settings import Secrets
+from src.core.agent_loop import AgentLoop
 from src.core.auth_guard import AuthGuard
 from src.core.fact_memory import FactMemoryService
 from src.core.orchestrator import AgentOrchestrator
@@ -191,8 +192,9 @@ def build_orchestrator(
     fact_memory: FactMemoryService | None = None,
     retry_store: IRetryQueueStore | None = None,
     channel: IMessagingChannel | None = None,
+    agent_loop: AgentLoop | None = None,
 ) -> AgentOrchestrator:
-    """Wire ``AuthGuard``, ``IChatBrain``, memory, and retry queue into ``AgentOrchestrator``."""
+    """Wire ``AuthGuard``, ``IChatBrain``, memory, retry queue, and tools into orchestrator."""
     guard = AuthGuard(owner_user_id=secrets.owner_telegram_id)
     active_brain = brain if brain is not None else build_brain(config, secrets)
     active_memory = memory if memory is not None else build_memory_store(config)
@@ -205,6 +207,7 @@ def build_orchestrator(
         retry_store=retry_store,
         channel=channel,
         retry_config=config.retry_queue,
+        agent_loop=agent_loop,
     )
 
 

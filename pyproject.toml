@@ -11,6 +11,8 @@ dependencies = [
   "google-genai>=3.2",
   "aiosqlite>=0.22.1",
   "sqlite-vec>=0.1.6",
+  "mcp>=2.0",
+  "httpx>=0.28",
 ]
 
 [dependency-groups]
