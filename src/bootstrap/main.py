@@ -13,6 +13,11 @@ from src.bootstrap.container import (
     build_orchestrator,
 )
 from src.bootstrap.logging_setup import configure_logging
+from src.bootstrap.persona_container import (
+    build_persona_loader,
+    build_prompt_composer,
+    build_user_prefs_store,
+)
 from src.bootstrap.retry_container import (
     build_message_debouncer,
     build_retry_store,
@@ -23,6 +28,7 @@ from src.bootstrap.tools_container import build_agent_loop, build_tool_registry
 from src.core.fact_memory import FactMemoryService
 from src.core.message_debouncer import MessageDebouncer
 from src.interfaces.memory import IFactStore
+from src.interfaces.persona import IUserPrefsStore
 from src.interfaces.retry_queue import IRetryQueueStore
 from src.interfaces.tools import IToolRegistry
 
@@ -39,6 +45,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
     memory = build_memory_store(config)
     fact_store: IFactStore | None = None
     fact_memory: FactMemoryService | None = None
+    prefs_store: IUserPrefsStore | None = None
     retry_store: IRetryQueueStore | None = None
     tool_registry: IToolRegistry | None = None
     debouncer: MessageDebouncer | None = None
@@ -46,6 +53,15 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
 
     await memory.initialize()
     try:
+        prefs_store = build_user_prefs_store(config)
+        await prefs_store.initialize()
+        persona_loader = build_persona_loader(config)
+        prompt_composer = build_prompt_composer(
+            config,
+            persona_loader=persona_loader,
+            prefs_store=prefs_store,
+        )
+
         if config.long_term_memory.enabled:
             fact_store = build_fact_store(config)
             await fact_store.initialize()
@@ -76,6 +92,7 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             retry_store=retry_store,
             channel=channel,
             agent_loop=agent_loop,
+            prompt_composer=prompt_composer,
         )
 
         debouncer = build_message_debouncer(
@@ -97,13 +114,14 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
 
         logger.info(
             "Starting %s (brain=%s, model=%s, channel=%s, memory=%s, "
-            "long_term_memory=%s, retry_queue=%s, debounce=%s, tools=%s)",
+            "long_term_memory=%s, prefs=%s, retry_queue=%s, debounce=%s, tools=%s)",
             config.app.name,
             brain.provider,
             brain.model_id,
             config.channel.active,
             config.memory.backend,
             config.long_term_memory.backend if config.long_term_memory.enabled else "disabled",
+            config.persona.prefs_backend,
             config.retry_queue.backend if config.retry_queue.enabled else "disabled",
             f"{config.debounce.debounce_seconds}s" if config.debounce.enabled else "disabled",
             len(tool_registry.list_tools()) if tool_registry is not None else 0,
@@ -122,6 +140,8 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
             await retry_store.close()
         if fact_store is not None:
             await fact_store.close()
+        if prefs_store is not None:
+            await prefs_store.close()
         await memory.close()
 
 

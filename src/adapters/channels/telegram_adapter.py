@@ -1,18 +1,23 @@
 import logging
 
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.enums import ChatAction
+from aiogram.enums import ChatAction, ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import BotCommand, Message
 
+from src.adapters.channels.telegram_formatter import format_for_telegram
+from src.adapters.channels.telegram_html_splitter import (
+    TELEGRAM_MAX_MESSAGE_LENGTH as TELEGRAM_MAX_MESSAGE_LENGTH,
+)
 from src.domain.messages import IncomingMessage, OutgoingMessage
 from src.interfaces.channel import MessageHandler
 
 logger = logging.getLogger(__name__)
 
-TELEGRAM_MAX_MESSAGE_LENGTH = 4096
 BOT_COMMANDS: tuple[BotCommand, ...] = (
     BotCommand(command="ping", description="Check bot health"),
     BotCommand(command="model", description="Show active brain and model"),
+    BotCommand(command="prefs", description="View or update your personal preferences"),
     BotCommand(command="memory", description="List your saved long-term memories"),
     BotCommand(command="forget", description="Delete a saved memory (/forget <id|all>)"),
     BotCommand(command="clear", description="Clear short-term conversation history"),
@@ -34,7 +39,7 @@ def to_incoming(message: Message) -> IncomingMessage | None:
 
 
 def split_for_telegram(text: str, limit: int = TELEGRAM_MAX_MESSAGE_LENGTH) -> list[str]:
-    """Split ``text`` into chunks of at most ``limit`` characters for Telegram delivery."""
+    """Split plain ``text`` into chunks of at most ``limit`` characters for Telegram delivery."""
     if limit <= 0:
         raise ValueError("limit must be positive")
     if not text:
@@ -63,8 +68,7 @@ class TelegramChannelAdapter:
             if outgoing is None:
                 return
             try:
-                for chunk in split_for_telegram(outgoing.text):
-                    await message.answer(chunk)
+                await self._answer_formatted(message, outgoing.text)
             except Exception:
                 logger.exception("Failed to send Telegram reply to chat_id=%s", outgoing.chat_id)
 
@@ -84,18 +88,13 @@ class TelegramChannelAdapter:
         await self._bot.session.close()
 
     async def send_message(self, message: OutgoingMessage) -> str | None:
-        """Proactively send ``message`` to Telegram and return the first chunk's message ID."""
-        chunks = split_for_telegram(message.text)
-        if not chunks:
+        """Proactively send HTML-formatted ``message`` to Telegram with plain-text fallback."""
+        html_chunks = format_for_telegram(message.text)
+        if not html_chunks:
             return None
         try:
             chat_id = int(message.chat_id)
-            first_id: str | None = None
-            for chunk in chunks:
-                sent = await self._bot.send_message(chat_id=chat_id, text=chunk)
-                if first_id is None:
-                    first_id = str(sent.message_id)
-            return first_id
+            return await self._send_chunks(chat_id, html_chunks, message.text)
         except Exception:
             logger.exception(
                 "Failed to send proactive Telegram message to chat_id=%s",
@@ -104,20 +103,35 @@ class TelegramChannelAdapter:
             return None
 
     async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
-        """Edit an existing Telegram message; overflow chunks are sent as follow-up messages."""
-        chunks = split_for_telegram(text)
-        if not chunks:
+        """Edit an existing Telegram message with HTML formatting; overflow chunks are sent."""
+        html_chunks = format_for_telegram(text)
+        if not html_chunks:
             return False
         try:
             target_chat_id = int(chat_id)
             target_msg_id = int(message_id)
-            await self._bot.edit_message_text(
-                chat_id=target_chat_id,
-                message_id=target_msg_id,
-                text=chunks[0],
-            )
-            for extra in chunks[1:]:
-                await self._bot.send_message(chat_id=target_chat_id, text=extra)
+            try:
+                await self._bot.edit_message_text(
+                    chat_id=target_chat_id,
+                    message_id=target_msg_id,
+                    text=html_chunks[0],
+                    parse_mode=ParseMode.HTML,
+                )
+                for extra in html_chunks[1:]:
+                    await self._send_single_html_or_plain(target_chat_id, extra)
+            except TelegramBadRequest:
+                logger.warning(
+                    "Telegram HTML edit rejected for chat_id=%s; falling back to plain text",
+                    chat_id,
+                )
+                plain_chunks = split_for_telegram(text)
+                await self._bot.edit_message_text(
+                    chat_id=target_chat_id,
+                    message_id=target_msg_id,
+                    text=plain_chunks[0],
+                )
+                for extra in plain_chunks[1:]:
+                    await self._bot.send_message(chat_id=target_chat_id, text=extra)
             return True
         except Exception:
             logger.warning(
@@ -141,3 +155,54 @@ class TelegramChannelAdapter:
                 chat_id,
                 exc_info=True,
             )
+
+    async def _answer_formatted(self, message: Message, raw_text: str) -> None:
+        html_chunks = format_for_telegram(raw_text)
+        if not html_chunks:
+            return
+        try:
+            for chunk in html_chunks:
+                await message.answer(chunk, parse_mode=ParseMode.HTML)
+        except TelegramBadRequest:
+            logger.warning("Telegram HTML answer rejected; falling back to plain text")
+            for chunk in split_for_telegram(raw_text):
+                await message.answer(chunk)
+
+    async def _send_chunks(
+        self,
+        chat_id: int,
+        html_chunks: list[str],
+        raw_text: str,
+    ) -> str | None:
+        first_id: str | None = None
+        try:
+            for chunk in html_chunks:
+                sent = await self._bot.send_message(
+                    chat_id=chat_id,
+                    text=chunk,
+                    parse_mode=ParseMode.HTML,
+                )
+                if first_id is None:
+                    first_id = str(sent.message_id)
+            return first_id
+        except TelegramBadRequest:
+            logger.warning(
+                "Telegram HTML send rejected for chat_id=%s; falling back to plain text",
+                chat_id,
+            )
+            first_id = None
+            for chunk in split_for_telegram(raw_text):
+                sent = await self._bot.send_message(chat_id=chat_id, text=chunk)
+                if first_id is None:
+                    first_id = str(sent.message_id)
+            return first_id
+
+    async def _send_single_html_or_plain(self, chat_id: int, html_chunk: str) -> None:
+        try:
+            await self._bot.send_message(
+                chat_id=chat_id,
+                text=html_chunk,
+                parse_mode=ParseMode.HTML,
+            )
+        except TelegramBadRequest:
+            await self._bot.send_message(chat_id=chat_id, text=html_chunk)

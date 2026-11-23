@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from src.core.agent_loop import AgentLoop
 from src.core.fact_memory import FactMemoryService
+from src.core.prompt_composer import PromptComposer
 from src.core.summarizer import ConversationSummarizer
 from src.domain.config import MemoryConfig
 from src.domain.errors import BrainError, PermanentBrainError, TransientBrainError
@@ -36,6 +37,7 @@ class ConversationTurnRunner:
         memory_config: MemoryConfig,
         fact_memory: FactMemoryService | None = None,
         agent_loop: AgentLoop | None = None,
+        prompt_composer: PromptComposer | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -45,6 +47,7 @@ class ConversationTurnRunner:
         self._memory_config = memory_config
         self._fact_memory = fact_memory
         self._agent_loop = agent_loop
+        self._prompt_composer = prompt_composer
         self._timeout_seconds = timeout_seconds
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
         self._summarizer = ConversationSummarizer(
@@ -77,7 +80,16 @@ class ConversationTurnRunner:
             if self._fact_memory is not None
             else ()
         )
-        system_prompt = FactMemoryService.build_system_prompt(context.summary, recalled_facts)
+        system_prompt = (
+            await self._prompt_composer.compose_for_turn(
+                user_id=user_id,
+                summary=context.summary,
+                facts=recalled_facts,
+                now=self._clock(),
+            )
+            if self._prompt_composer is not None
+            else FactMemoryService.build_system_prompt(context.summary, recalled_facts)
+        )
 
         try:
             if self._agent_loop is not None:

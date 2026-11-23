@@ -197,6 +197,24 @@ class ToolsConfig(BaseModel):
     web_search_max_results: int = Field(default=5, ge=1, le=20)
 
 
+class PersonaConfig(BaseModel):
+    """Modular agent persona directory and per-user preferences store configuration."""
+
+    model_config = ConfigDict(frozen=True)
+
+    persona_dir: str = Field(default="persona", min_length=1)
+    prefs_backend: Literal["sqlite", "memory"] = "sqlite"
+    db_path: str = Field(default="data/vision.db", min_length=1)
+
+    @field_validator("persona_dir", "db_path")
+    @classmethod
+    def _validate_non_blank_path(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("path must not be blank")
+        return cleaned
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -210,3 +228,4 @@ class AppConfig(BaseModel):
     retry_queue: RetryQueueConfig = Field(default_factory=RetryQueueConfig)
     debounce: DebounceConfig = Field(default_factory=DebounceConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
+    persona: PersonaConfig = Field(default_factory=PersonaConfig)

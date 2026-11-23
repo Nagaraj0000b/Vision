@@ -4,11 +4,19 @@ from datetime import UTC, datetime
 
 from src.core.agent_loop import AgentLoop
 from src.core.auth_guard import AuthGuard
+from src.core.command_handler import (
+    CLEAR_REPLY,
+    ERROR_REPLY,
+    HELP_REPLY,
+    MEMORY_DISABLED_REPLY,
+    PREFS_DISABLED_REPLY,
+    SlashCommandHandler,
+)
 from src.core.fact_memory import FactMemoryService
+from src.core.prompt_composer import PromptComposer
 from src.core.retry_policy import (
     QUEUED_STATUS_TEXT,
     RETRY_BUSY_TEXT,
-    RETRY_CANCELLED_TEXT,
     RETRY_TEMP_UNAVAILABLE_TEXT,
     new_retry_job,
 )
@@ -25,19 +33,18 @@ from src.interfaces.retry_queue import IRetryQueueStore
 logger = logging.getLogger(__name__)
 
 UNAUTHORIZED_REPLY = "🔒 This is a private bot. You do not have access."
-HELP_REPLY = (
-    "👋 Available commands:\n"
-    "• /ping — check bot health\n"
-    "• /model — show active brain and model\n"
-    "• /memory — list your saved long-term memories\n"
-    "• /forget <id|all> — delete a saved long-term memory\n"
-    "• /clear — clear your short-term conversation history\n"
-    "Or send any message to chat."
-)
-CLEAR_REPLY = "🧹 Conversation history cleared."
-MEMORY_DISABLED_REPLY = "🧠 Long-term memory is currently disabled."
 TIMEOUT_REPLY = "⏳ The brain took too long to respond. Please try again."
-ERROR_REPLY = "⚠️ Sorry, something went wrong. Please try again."
+
+__all__ = [
+    "CLEAR_REPLY",
+    "ERROR_REPLY",
+    "HELP_REPLY",
+    "MEMORY_DISABLED_REPLY",
+    "PREFS_DISABLED_REPLY",
+    "TIMEOUT_REPLY",
+    "UNAUTHORIZED_REPLY",
+    "AgentOrchestrator",
+]
 
 
 class AgentOrchestrator:
@@ -54,24 +61,31 @@ class AgentOrchestrator:
         channel: IMessagingChannel | None = None,
         retry_config: RetryQueueConfig | None = None,
         agent_loop: AgentLoop | None = None,
+        prompt_composer: PromptComposer | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        """Initialize the orchestrator with guard, brain, memory, and optional retry/tools."""
+        """Initialize orchestrator with guard, brain, memory, persona, retry, and tools."""
         self._guard = guard
-        self._brain = brain
-        self._memory = memory
-        self._fact_memory = fact_memory
         self._retry_store = retry_store
         self._channel = channel
         self._retry_config = retry_config if retry_config is not None else RetryQueueConfig()
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
+        self._commands = SlashCommandHandler(
+            brain=brain,
+            memory=memory,
+            fact_memory=fact_memory,
+            retry_store=retry_store,
+            channel=channel,
+            prompt_composer=prompt_composer,
+        )
         self._turns = ConversationTurnRunner(
             brain=brain,
             memory=memory,
             memory_config=memory_config if memory_config is not None else MemoryConfig(),
             fact_memory=fact_memory,
             agent_loop=agent_loop,
+            prompt_composer=prompt_composer,
             timeout_seconds=timeout_seconds,
             clock=self._clock,
         )
@@ -87,7 +101,7 @@ class AgentOrchestrator:
             return None
 
         if text.startswith("/"):
-            return await self._handle_command(message, text)
+            return await self._commands.handle(message, text)
 
         try:
             turn = await self._turns.prepare(message.user_id, text)
@@ -176,67 +190,6 @@ class AgentOrchestrator:
             return self._reply(message, ERROR_REPLY)
 
         return None
-
-    async def _handle_command(self, message: IncomingMessage, text: str) -> OutgoingMessage:
-        parts = text.split(maxsplit=1)
-        command = parts[0].split("@", maxsplit=1)[0].lower()
-        arg = parts[1].strip() if len(parts) > 1 else ""
-
-        if command == "/ping":
-            return self._reply(message, "pong 🏓")
-        if command == "/model":
-            return self._reply(message, f"🧠 {self._brain.provider} · {self._brain.model_id}")
-        if command == "/memory":
-            return await self._handle_memory_command(message)
-        if command == "/forget":
-            return await self._handle_forget_command(message, arg)
-        if command == "/clear":
-            return await self._handle_clear_command(message)
-        return self._reply(message, HELP_REPLY)
-
-    async def _handle_clear_command(self, message: IncomingMessage) -> OutgoingMessage:
-        try:
-            await self._memory.clear_history(message.user_id)
-        except Exception:
-            logger.exception("Memory clear error for user_id=%s", message.user_id)
-            return self._reply(message, ERROR_REPLY)
-
-        if self._retry_store is not None:
-            try:
-                cancelled = await self._retry_store.clear_user_jobs(message.user_id)
-            except Exception:
-                logger.exception("Retry queue clear error for user_id=%s", message.user_id)
-            else:
-                if self._channel is not None:
-                    for job in cancelled:
-                        if job.status_message_id is not None:
-                            await self._channel.edit_message(
-                                job.chat_id,
-                                job.status_message_id,
-                                RETRY_CANCELLED_TEXT,
-                            )
-
-        return self._reply(message, CLEAR_REPLY)
-
-    async def _handle_memory_command(self, message: IncomingMessage) -> OutgoingMessage:
-        if self._fact_memory is None:
-            return self._reply(message, MEMORY_DISABLED_REPLY)
-        try:
-            body = await self._fact_memory.format_memory_list(message.user_id)
-        except Exception:
-            logger.exception("Long-term memory list error for user_id=%s", message.user_id)
-            return self._reply(message, ERROR_REPLY)
-        return self._reply(message, body)
-
-    async def _handle_forget_command(self, message: IncomingMessage, arg: str) -> OutgoingMessage:
-        if self._fact_memory is None:
-            return self._reply(message, MEMORY_DISABLED_REPLY)
-        try:
-            body = await self._fact_memory.handle_forget(message.user_id, arg)
-        except Exception:
-            logger.exception("Long-term memory forget error for user_id=%s", message.user_id)
-            return self._reply(message, ERROR_REPLY)
-        return self._reply(message, body)
 
     @staticmethod
     def _reply(message: IncomingMessage, text: str) -> OutgoingMessage:

@@ -16,6 +16,7 @@ from src.core.agent_loop import AgentLoop
 from src.core.auth_guard import AuthGuard
 from src.core.fact_memory import FactMemoryService
 from src.core.orchestrator import AgentOrchestrator
+from src.core.prompt_composer import PromptComposer
 from src.domain.config import (
     AppConfig,
     BrainProviderConfig,
@@ -193,8 +194,9 @@ def build_orchestrator(
     retry_store: IRetryQueueStore | None = None,
     channel: IMessagingChannel | None = None,
     agent_loop: AgentLoop | None = None,
+    prompt_composer: PromptComposer | None = None,
 ) -> AgentOrchestrator:
-    """Wire ``AuthGuard``, ``IChatBrain``, memory, retry queue, and tools into orchestrator."""
+    """Wire ``AuthGuard``, ``IChatBrain``, memory, persona, retry queue, and tools."""
     guard = AuthGuard(owner_user_id=secrets.owner_telegram_id)
     active_brain = brain if brain is not None else build_brain(config, secrets)
     active_memory = memory if memory is not None else build_memory_store(config)
@@ -208,6 +210,7 @@ def build_orchestrator(
         channel=channel,
         retry_config=config.retry_queue,
         agent_loop=agent_loop,
+        prompt_composer=prompt_composer,
     )
 
 

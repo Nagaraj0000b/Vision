@@ -58,3 +58,8 @@ tools:
   max_tool_output_chars: 8000
   web_search_backend: tavily
   web_search_max_results: 5
+
+persona:
+  persona_dir: persona
+  prefs_backend: sqlite
+  db_path: data/vision.db
