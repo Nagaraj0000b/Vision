@@ -16,3 +16,11 @@ class IMessagingChannel(Protocol):
     async def stop(self) -> None:
         """Gracefully stop the channel transport and release resources."""
         ...
+
+    async def send_message(self, message: OutgoingMessage) -> str | None:
+        """Proactively send ``message`` and return its platform message ID, or ``None`` on error."""
+        ...
+
+    async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
+        """Edit an existing message in ``chat_id``, returning ``False`` gracefully on error."""
+        ...

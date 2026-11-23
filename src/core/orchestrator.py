@@ -1,16 +1,25 @@
-import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from src.core.auth_guard import AuthGuard
 from src.core.fact_memory import FactMemoryService
-from src.core.summarizer import ConversationSummarizer
-from src.domain.config import MemoryConfig
-from src.domain.memory import ChatMessage
+from src.core.retry_policy import (
+    QUEUED_STATUS_TEXT,
+    RETRY_BUSY_TEXT,
+    RETRY_CANCELLED_TEXT,
+    RETRY_TEMP_UNAVAILABLE_TEXT,
+    new_retry_job,
+)
+from src.core.turn_runner import ConversationTurnRunner
+from src.domain.config import MemoryConfig, RetryQueueConfig
+from src.domain.errors import PermanentBrainError, TransientBrainError
 from src.domain.messages import IncomingMessage, OutgoingMessage
+from src.domain.retry import RetryJob
 from src.interfaces.brain import IChatBrain
+from src.interfaces.channel import IMessagingChannel
 from src.interfaces.memory import IMemoryStore
+from src.interfaces.retry_queue import IRetryQueueStore
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +40,7 @@ ERROR_REPLY = "⚠️ Sorry, something went wrong. Please try again."
 
 
 class AgentOrchestrator:
-    """Core message orchestrator enforcing auth, memory, and brain routing."""
+    """Core message orchestrator enforcing auth, memory, retry queueing, and brain routing."""
 
     def __init__(
         self,
@@ -40,34 +49,32 @@ class AgentOrchestrator:
         memory: IMemoryStore,
         memory_config: MemoryConfig | None = None,
         fact_memory: FactMemoryService | None = None,
+        retry_store: IRetryQueueStore | None = None,
+        channel: IMessagingChannel | None = None,
+        retry_config: RetryQueueConfig | None = None,
         timeout_seconds: float = 30.0,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        """Initialize the orchestrator with guard, brain, memory stores, and options."""
+        """Initialize the orchestrator with guard, brain, memory, and optional retry queue."""
         self._guard = guard
         self._brain = brain
         self._memory = memory
-        self._memory_config = memory_config if memory_config is not None else MemoryConfig()
         self._fact_memory = fact_memory
-        self._timeout_seconds = timeout_seconds
+        self._retry_store = retry_store
+        self._channel = channel
+        self._retry_config = retry_config if retry_config is not None else RetryQueueConfig()
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
-        self._summarizer = ConversationSummarizer(
+        self._turns = ConversationTurnRunner(
             brain=brain,
             memory=memory,
-            config=self._memory_config,
+            memory_config=memory_config if memory_config is not None else MemoryConfig(),
+            fact_memory=fact_memory,
             timeout_seconds=timeout_seconds,
             clock=self._clock,
         )
 
     async def handle(self, message: IncomingMessage) -> OutgoingMessage | None:
-        """Process an incoming message, persist valid turns, and return a safe reply.
-
-        Args:
-            message: Normalized inbound message from a channel adapter.
-
-        Returns:
-            An ``OutgoingMessage`` reply, or ``None`` if the input is blank.
-        """
+        """Process an incoming message, enqueue transient failures, or return a safe reply."""
         if not self._guard.is_allowed(message.user_id):
             logger.warning("Unauthorized access attempt from user_id=%s", message.user_id)
             return self._reply(message, UNAUTHORIZED_REPLY)
@@ -80,63 +87,92 @@ class AgentOrchestrator:
             return await self._handle_command(message, text)
 
         try:
-            context = await self._memory.get_context(
-                user_id=message.user_id,
-                limit=self._memory_config.max_recent_messages,
+            turn = await self._turns.prepare(message.user_id, text)
+        except TransientBrainError as exc:
+            logger.warning(
+                "Transient brain error (%s) for user_id=%s",
+                exc.reason,
+                message.user_id,
             )
+            return await self._handle_transient_error(message, text, exc)
+        except PermanentBrainError as exc:
+            logger.error(
+                "Permanent brain error (%s) for user_id=%s",
+                exc.reason,
+                message.user_id,
+            )
+            return self._reply(message, ERROR_REPLY)
         except Exception:
-            logger.exception("Memory read error for user_id=%s", message.user_id)
+            logger.exception("Error while handling message for user_id=%s", message.user_id)
             return self._reply(message, ERROR_REPLY)
 
-        history = list(context.recent_messages)
-        while history and history[0].role == "assistant":
-            history.pop(0)
+        await self._turns.commit(message.user_id, turn)
+        return self._reply(message, turn.reply_text)
 
-        user_msg = ChatMessage(role="user", content=text, created_at=self._clock())
-        turn_messages = (*history, user_msg)
-        recalled_facts = (
-            await self._fact_memory.recall_facts(message.user_id, text)
-            if self._fact_memory is not None
-            else ()
-        )
-        system_prompt = FactMemoryService.build_system_prompt(context.summary, recalled_facts)
+    async def execute_queued_turn(
+        self,
+        job: RetryJob,
+        commit_guard: Callable[[], Awaitable[bool]],
+    ) -> str | None:
+        """Execute a queued retry turn without re-enqueuing on failure.
+
+        Calls ``commit_guard()`` after a successful brain response and before writing to
+        memory; returns ``None`` if the job was cancelled mid-flight (e.g. via ``/clear``).
+        """
+        turn = await self._turns.prepare(job.user_id, job.user_text)
+        if not await commit_guard():
+            logger.info("Discarding cancelled retry job %s for user_id=%s", job.id, job.user_id)
+            return None
+        await self._turns.commit(job.user_id, turn)
+        return turn.reply_text
+
+    async def _handle_transient_error(
+        self,
+        message: IncomingMessage,
+        text: str,
+        exc: TransientBrainError,
+    ) -> OutgoingMessage | None:
+        if (
+            not self._retry_config.enabled
+            or self._retry_store is None
+            or self._channel is None
+        ):
+            fallback = (
+                TIMEOUT_REPLY
+                if exc.reason == "brain:timeout"
+                else RETRY_TEMP_UNAVAILABLE_TEXT
+            )
+            return self._reply(message, fallback)
 
         try:
-            response = await asyncio.wait_for(
-                self._brain.generate(
-                    user_id=message.user_id,
-                    messages=turn_messages,
-                    system_prompt=system_prompt,
-                ),
-                timeout=self._timeout_seconds,
-            )
-        except TimeoutError:
-            logger.warning("Brain request timed out for user_id=%s", message.user_id)
-            return self._reply(message, TIMEOUT_REPLY)
+            pending = await self._retry_store.count_pending(message.user_id)
         except Exception:
-            logger.exception("Brain error while handling message for user_id=%s", message.user_id)
-            return self._reply(message, ERROR_REPLY)
+            logger.exception("Retry queue count error for user_id=%s", message.user_id)
+            return self._reply(message, RETRY_TEMP_UNAVAILABLE_TEXT)
 
-        reply_text = response.text.strip()
-        if not reply_text:
-            logger.error("Brain returned empty reply for user_id=%s", message.user_id)
-            return self._reply(message, ERROR_REPLY)
+        if pending >= self._retry_config.max_pending_per_user:
+            return self._reply(message, RETRY_BUSY_TEXT)
 
-        assistant_msg = ChatMessage(
-            role="assistant",
-            content=reply_text,
-            created_at=self._clock(),
+        status_msg_id = await self._channel.send_message(self._reply(message, QUEUED_STATUS_TEXT))
+        job = new_retry_job(
+            user_id=message.user_id,
+            chat_id=message.chat_id,
+            user_text=text,
+            status_message_id=status_msg_id,
+            config=self._retry_config,
+            now=self._clock(),
+            last_error=exc.reason,
         )
         try:
-            await self._memory.append_messages(message.user_id, (user_msg, assistant_msg))
+            await self._retry_store.enqueue(job)
         except Exception:
-            logger.exception("Memory write error for user_id=%s", message.user_id)
-            return self._reply(message, reply_text)
+            logger.exception("Retry queue enqueue error for user_id=%s", message.user_id)
+            if status_msg_id is not None:
+                await self._channel.edit_message(message.chat_id, status_msg_id, ERROR_REPLY)
+                return None
+            return self._reply(message, ERROR_REPLY)
 
-        await self._summarizer.maybe_summarize(message.user_id)
-        if self._fact_memory is not None:
-            await self._fact_memory.maybe_extract_and_save(message.user_id, text)
-        return self._reply(message, reply_text)
+        return None
 
     async def _handle_command(self, message: IncomingMessage, text: str) -> OutgoingMessage:
         parts = text.split(maxsplit=1)
@@ -152,13 +188,32 @@ class AgentOrchestrator:
         if command == "/forget":
             return await self._handle_forget_command(message, arg)
         if command == "/clear":
-            try:
-                await self._memory.clear_history(message.user_id)
-            except Exception:
-                logger.exception("Memory clear error for user_id=%s", message.user_id)
-                return self._reply(message, ERROR_REPLY)
-            return self._reply(message, CLEAR_REPLY)
+            return await self._handle_clear_command(message)
         return self._reply(message, HELP_REPLY)
+
+    async def _handle_clear_command(self, message: IncomingMessage) -> OutgoingMessage:
+        try:
+            await self._memory.clear_history(message.user_id)
+        except Exception:
+            logger.exception("Memory clear error for user_id=%s", message.user_id)
+            return self._reply(message, ERROR_REPLY)
+
+        if self._retry_store is not None:
+            try:
+                cancelled = await self._retry_store.clear_user_jobs(message.user_id)
+            except Exception:
+                logger.exception("Retry queue clear error for user_id=%s", message.user_id)
+            else:
+                if self._channel is not None:
+                    for job in cancelled:
+                        if job.status_message_id is not None:
+                            await self._channel.edit_message(
+                                job.chat_id,
+                                job.status_message_id,
+                                RETRY_CANCELLED_TEXT,
+                            )
+
+        return self._reply(message, CLEAR_REPLY)
 
     async def _handle_memory_command(self, message: IncomingMessage) -> OutgoingMessage:
         if self._fact_memory is None:

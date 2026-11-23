@@ -2,15 +2,55 @@ from collections.abc import Sequence
 from typing import Protocol, Self
 
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from src.domain.brain import BrainResponse
+from src.domain.errors import BrainError, PermanentBrainError, TransientBrainError
 from src.domain.memory import ChatMessage, ChatRole
 
 _GEMINI_ROLE_MAP: dict[ChatRole, str] = {
     "user": "user",
     "assistant": "model",
 }
+
+_TRANSIENT_CLIENT_CODES = frozenset({408, 429})
+
+_NETWORK_ERROR_TYPES: tuple[type[BaseException], ...]
+try:
+    import httpx2
+
+    _NETWORK_ERROR_TYPES = (TimeoutError, ConnectionError, OSError, httpx2.TransportError)
+except ImportError:
+    _NETWORK_ERROR_TYPES = (TimeoutError, ConnectionError, OSError)
+
+
+def translate_genai_error(exc: Exception) -> BrainError:
+    """Map a ``google-genai`` or transport exception into a safe domain ``BrainError``."""
+    if isinstance(exc, BrainError):
+        return exc
+
+    if isinstance(exc, genai_errors.ServerError):
+        code = exc.code if isinstance(exc.code, int) else 500
+        return TransientBrainError(f"gemini:{code}", status_code=code)
+
+    if isinstance(exc, genai_errors.ClientError):
+        code = exc.code if isinstance(exc.code, int) else 400
+        if code in _TRANSIENT_CLIENT_CODES:
+            return TransientBrainError(f"gemini:{code}", status_code=code)
+        return PermanentBrainError(f"gemini:{code}", status_code=code)
+
+    if isinstance(exc, genai_errors.APIError):
+        code = exc.code if isinstance(exc.code, int) else None
+        if code is not None and (code >= 500 or code in _TRANSIENT_CLIENT_CODES):
+            return TransientBrainError(f"gemini:{code}", status_code=code)
+        label = f"gemini:{code}" if code is not None else "gemini:api_error"
+        return PermanentBrainError(label, status_code=code)
+
+    if isinstance(exc, _NETWORK_ERROR_TYPES):
+        return TransientBrainError(f"gemini:network:{type(exc).__name__}")
+
+    return PermanentBrainError(f"gemini:error:{type(exc).__name__}")
 
 
 class _GenerateContentResult(Protocol):
@@ -93,11 +133,15 @@ class GeminiBrainAdapter:
             if system_prompt
             else None
         )
-        result = await self._client.aio.models.generate_content(
-            model=self._model_id,
-            contents=contents,
-            config=config,
-        )
+        try:
+            result = await self._client.aio.models.generate_content(
+                model=self._model_id,
+                contents=contents,
+                config=config,
+            )
+        except Exception as exc:
+            raise translate_genai_error(exc) from exc
+
         text = (result.text or "").strip()
         if not text:
             raise ValueError("Gemini returned an empty response")

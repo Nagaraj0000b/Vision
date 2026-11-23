@@ -24,6 +24,7 @@ from src.domain.config import (
 from src.interfaces.brain import IChatBrain
 from src.interfaces.channel import IMessagingChannel
 from src.interfaces.memory import IDecisionEngine, IEmbedder, IFactStore, IMemoryStore
+from src.interfaces.retry_queue import IRetryQueueStore
 
 BrainFactory = Callable[[BrainProviderConfig, Secrets], IChatBrain]
 MemoryFactory = Callable[[MemoryConfig], IMemoryStore]
@@ -188,8 +189,10 @@ def build_orchestrator(
     brain: IChatBrain | None = None,
     memory: IMemoryStore | None = None,
     fact_memory: FactMemoryService | None = None,
+    retry_store: IRetryQueueStore | None = None,
+    channel: IMessagingChannel | None = None,
 ) -> AgentOrchestrator:
-    """Wire ``AuthGuard``, ``IChatBrain``, and memory stores into ``AgentOrchestrator``."""
+    """Wire ``AuthGuard``, ``IChatBrain``, memory, and retry queue into ``AgentOrchestrator``."""
     guard = AuthGuard(owner_user_id=secrets.owner_telegram_id)
     active_brain = brain if brain is not None else build_brain(config, secrets)
     active_memory = memory if memory is not None else build_memory_store(config)
@@ -199,6 +202,9 @@ def build_orchestrator(
         memory=active_memory,
         memory_config=config.memory,
         fact_memory=fact_memory,
+        retry_store=retry_store,
+        channel=channel,
+        retry_config=config.retry_queue,
     )
 
 

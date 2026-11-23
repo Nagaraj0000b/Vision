@@ -120,6 +120,50 @@ class LongTermMemoryConfig(BaseModel):
         return cleaned
 
 
+class RetryQueueConfig(BaseModel):
+    """Bounded async retry queue configuration for transient brain errors."""
+
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool = True
+    backend: Literal["sqlite", "memory"] = "sqlite"
+    db_path: str = Field(default="data/vision.db", min_length=1)
+    max_attempts: int = Field(default=3, ge=1)
+    backoff_seconds: tuple[int, ...] = (10, 30, 90)
+    max_age_seconds: int = Field(default=300, ge=1)
+    poll_interval_seconds: float = Field(default=2.0, gt=0.0)
+    max_pending_per_user: int = Field(default=3, ge=1)
+
+    @field_validator("db_path")
+    @classmethod
+    def _validate_db_path(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("db_path must not be blank")
+        return cleaned
+
+    @field_validator("backoff_seconds")
+    @classmethod
+    def _validate_backoff_positive(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if not value or any(delay <= 0 for delay in value):
+            raise ValueError("backoff_seconds must contain only positive integers")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_retry_schedule(self) -> Self:
+        if len(self.backoff_seconds) != self.max_attempts:
+            raise ValueError(
+                f"len(backoff_seconds) ({len(self.backoff_seconds)}) "
+                f"must equal max_attempts ({self.max_attempts})"
+            )
+        if sum(self.backoff_seconds) > self.max_age_seconds:
+            raise ValueError(
+                f"sum(backoff_seconds) ({sum(self.backoff_seconds)}s) "
+                f"must not exceed max_age_seconds ({self.max_age_seconds}s)"
+            )
+        return self
+
+
 class AppConfig(BaseModel):
     """Top-level validated application configuration loaded from ``config.yaml``."""
 
@@ -130,3 +174,4 @@ class AppConfig(BaseModel):
     channel: ChannelConfig
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     long_term_memory: LongTermMemoryConfig = Field(default_factory=LongTermMemoryConfig)
+    retry_queue: RetryQueueConfig = Field(default_factory=RetryQueueConfig)

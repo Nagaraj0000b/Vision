@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 from pathlib import Path
 
@@ -12,15 +13,17 @@ from src.bootstrap.container import (
     build_orchestrator,
 )
 from src.bootstrap.logging_setup import configure_logging
+from src.bootstrap.retry_container import build_retry_store, build_retry_worker
 from src.bootstrap.settings import Secrets
 from src.core.fact_memory import FactMemoryService
 from src.interfaces.memory import IFactStore
+from src.interfaces.retry_queue import IRetryQueueStore
 
 logger = logging.getLogger(__name__)
 
 
 async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
-    """Load config/secrets, initialize memory stores, and run the channel until stopped."""
+    """Load config/secrets, initialize stores & retry worker, and run channel until stopped."""
     config = load_app_config(config_path)
     secrets = Secrets()
     configure_logging(level=config.app.log_level, secret_values=secrets.secret_values())
@@ -29,6 +32,8 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
     memory = build_memory_store(config)
     fact_store: IFactStore | None = None
     fact_memory: FactMemoryService | None = None
+    retry_store: IRetryQueueStore | None = None
+    worker_task: asyncio.Task[None] | None = None
 
     await memory.initialize()
     try:
@@ -42,26 +47,44 @@ async def run_app(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
                 fact_store=fact_store,
             )
 
+        if config.retry_queue.enabled:
+            retry_store = build_retry_store(config)
+            await retry_store.initialize()
+
+        channel = build_channel(config, secrets)
         orchestrator = build_orchestrator(
             config,
             secrets,
             brain=brain,
             memory=memory,
             fact_memory=fact_memory,
+            retry_store=retry_store,
+            channel=channel,
         )
-        channel = build_channel(config, secrets)
+
+        if retry_store is not None:
+            worker = build_retry_worker(config, retry_store, channel, orchestrator)
+            worker_task = asyncio.create_task(worker.run(), name="retry-worker")
 
         logger.info(
-            "Starting %s (brain=%s, model=%s, channel=%s, memory=%s, long_term_memory=%s)",
+            "Starting %s (brain=%s, model=%s, channel=%s, memory=%s, "
+            "long_term_memory=%s, retry_queue=%s)",
             config.app.name,
             brain.provider,
             brain.model_id,
             config.channel.active,
             config.memory.backend,
             config.long_term_memory.backend if config.long_term_memory.enabled else "disabled",
+            config.retry_queue.backend if config.retry_queue.enabled else "disabled",
         )
         await channel.run(orchestrator.handle)
     finally:
+        if worker_task is not None:
+            worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker_task
+        if retry_store is not None:
+            await retry_store.close()
         if fact_store is not None:
             await fact_store.close()
         await memory.close()

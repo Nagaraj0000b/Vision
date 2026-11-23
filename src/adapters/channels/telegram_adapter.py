@@ -3,7 +3,7 @@ import logging
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import BotCommand, Message
 
-from src.domain.messages import IncomingMessage
+from src.domain.messages import IncomingMessage, OutgoingMessage
 from src.interfaces.channel import MessageHandler
 
 logger = logging.getLogger(__name__)
@@ -44,9 +44,9 @@ def split_for_telegram(text: str, limit: int = TELEGRAM_MAX_MESSAGE_LENGTH) -> l
 class TelegramChannelAdapter:
     """Thin ``aiogram`` v3 long-polling adapter implementing ``IMessagingChannel``."""
 
-    def __init__(self, token: str) -> None:
-        """Initialize the Telegram bot and dispatcher using ``token``."""
-        self._bot = Bot(token=token)
+    def __init__(self, token: str, bot: Bot | None = None) -> None:
+        """Initialize the Telegram bot and dispatcher using ``token`` (or injected ``bot``)."""
+        self._bot = bot if bot is not None else Bot(token=token)
         self._dispatcher = Dispatcher()
 
     async def run(self, handler: MessageHandler) -> None:
@@ -81,3 +81,48 @@ class TelegramChannelAdapter:
         """Stop polling and close the underlying bot HTTP session."""
         await self._dispatcher.stop_polling()
         await self._bot.session.close()
+
+    async def send_message(self, message: OutgoingMessage) -> str | None:
+        """Proactively send ``message`` to Telegram and return the first chunk's message ID."""
+        chunks = split_for_telegram(message.text)
+        if not chunks:
+            return None
+        try:
+            chat_id = int(message.chat_id)
+            first_id: str | None = None
+            for chunk in chunks:
+                sent = await self._bot.send_message(chat_id=chat_id, text=chunk)
+                if first_id is None:
+                    first_id = str(sent.message_id)
+            return first_id
+        except Exception:
+            logger.exception(
+                "Failed to send proactive Telegram message to chat_id=%s",
+                message.chat_id,
+            )
+            return None
+
+    async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
+        """Edit an existing Telegram message; overflow chunks are sent as follow-up messages."""
+        chunks = split_for_telegram(text)
+        if not chunks:
+            return False
+        try:
+            target_chat_id = int(chat_id)
+            target_msg_id = int(message_id)
+            await self._bot.edit_message_text(
+                chat_id=target_chat_id,
+                message_id=target_msg_id,
+                text=chunks[0],
+            )
+            for extra in chunks[1:]:
+                await self._bot.send_message(chat_id=target_chat_id, text=extra)
+            return True
+        except Exception:
+            logger.warning(
+                "Failed to edit Telegram message_id=%s in chat_id=%s",
+                message_id,
+                chat_id,
+                exc_info=True,
+            )
+            return False

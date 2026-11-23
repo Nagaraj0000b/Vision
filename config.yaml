@@ -34,3 +34,13 @@ long_term_memory:
   decision_threshold: 0.6
   top_k: 5
   dedup_distance_threshold: 0.15
+
+retry_queue:
+  enabled: true
+  backend: sqlite
+  db_path: data/vision.db
+  max_attempts: 3
+  backoff_seconds: [10, 30, 90]
+  max_age_seconds: 300
+  poll_interval_seconds: 2.0
+  max_pending_per_user: 3
