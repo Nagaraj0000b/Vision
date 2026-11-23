@@ -11,5 +11,5 @@ You are EXPLICITLY authorized to edit `PROGRESS.md`, `DECISIONS.md` (create it i
 5. **Update `PROGRESS.md`:** Add the completed feature, key files created, and what is next.
 6. **Update `DECISIONS.md`** *(create file if it does not exist)*: Append 3–5 concise bullets capturing the architectural choices, trade-offs, and edge cases solved in this feature (for future reference & technical walkthroughs).
 7. **Update `VISION.md`:** Tick `[x]` ONLY on the completed feature checkbox(es)—do NOT alter other sections.
-8. Run `uv run pytest`, `uv run mypy src tests`, and `uv run ruff check src tests`.
+8. Run `uv run python .agents/skills/solid-boundary-checker/scripts/check_boundaries.py`, `uv run pytest`, `uv run mypy src tests`, and `uv run ruff check src tests`.
 9. **Mandatory Final Report:** Explicitly confirm the exact updates made to `PROGRESS.md`, `DECISIONS.md`, and `VISION.md` (never skip these 3 files).
